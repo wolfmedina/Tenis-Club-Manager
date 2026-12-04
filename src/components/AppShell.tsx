@@ -45,6 +45,7 @@ import { AdminCommunityView } from './views/admin/AdminCommunityView';
 import { AdminFinanceView } from './views/admin/AdminFinanceView';
 import { AdminReportsView } from './views/admin/AdminReportsView';
 import { AdminSettingsView } from './views/admin/AdminSettingsView';
+import { AdminMiClubDeportivoView } from './views/admin/AdminMiClubDeportivoView';
 import { NewBookingModal } from './modals/NewBookingModal';
 
 export const AppShell: React.FC = () => {
@@ -70,9 +71,15 @@ export const AppShell: React.FC = () => {
       isActive: activeModule === 'calendario',
     },
     {
+      id: 'miclub_deportivo' as AdminModule,
+      label: 'Mi Club (Deportivo)',
+      icon: Trophy,
+      isActive: activeModule === 'miclub_deportivo',
+    },
+    {
       id: 'canchas' as AdminModule,
       label: 'Canchas',
-      icon: Trophy,
+      icon: Building2,
       isActive:
         activeModule === 'canchas' ||
         activeModule === 'instalaciones' ||
@@ -319,6 +326,8 @@ export const AppShell: React.FC = () => {
           {activeModule === 'calendario' && (
             <AdminCalendarView onOpenNewBooking={() => setShowNewBookingModal(true)} />
           )}
+
+          {activeModule === 'miclub_deportivo' && <AdminMiClubDeportivoView />}
 
           {activeModule === 'instalaciones' && <AdminFacilitiesView />}
 

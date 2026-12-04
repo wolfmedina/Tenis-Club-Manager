@@ -351,7 +351,16 @@ export type AdminModule =
   | 'roles_permisos'
   | 'provincias'
   | 'notificaciones_admin'
-  | 'config_general';
+  | 'config_general'
+  // Plus modules & Mi Club parity
+  | 'miclub_deportivo'
+  | 'torneos'
+  | 'ligas_ladder'
+  | 'interclubes'
+  | 'academia'
+  | 'tennis_coach'
+  | 'fidelizacion'
+  | 'tienda_marketplace';
 
 export interface SedeInput {
   nombre: string;
