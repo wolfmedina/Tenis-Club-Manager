@@ -33,7 +33,7 @@ import {
   votePlanificacionLogic,
 } from '../utils/tennisLogic';
 
-const STORAGE_KEY = 'tenis_club_panama_state_v3';
+const STORAGE_KEY = 'tenis_club_panama_state_v4';
 
 export interface ToastMessage {
   id: string;
@@ -64,7 +64,7 @@ interface AppContextValue {
   loginDemo: (emailOrRole: string | Role, authed?: boolean) => void;
   registerDemoPlayer: (nombre: string, email: string, provincia: string, nivel: SkillLevel) => void;
   logout: () => void;
-  switchRole: (rol: Role, adminSubRol?: AdminSubRole) => void;
+  switchRole: (rol: Role, adminSubRol?: AdminSubRole, targetUserId?: string) => void;
   switchSede: (sedeId: string) => void;
   toggleFavoriteSede: (sedeId: string) => void;
   updateUserPreferences: (patch: Partial<Usuario>) => void;
@@ -281,13 +281,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const switchRole = useCallback(
-    (rol: Role, adminSubRol?: AdminSubRole) => {
+    (rol: Role, adminSubRol?: AdminSubRole, targetUserId?: string) => {
+      let activeUserName = '';
       setState((prev) => {
-        const match = prev.usuarios.find((u) => u.rol === rol);
+        let match = targetUserId
+          ? prev.usuarios.find((u) => u.id === targetUserId)
+          : prev.usuarios.find((u) => u.rol === rol);
+        if (!match) match = prev.usuarios.find((u) => u.rol === rol);
         if (!match) return prev;
+        activeUserName = match.nombre;
         const updatedUsuarios =
           rol === 'admin' && adminSubRol
-            ? prev.usuarios.map((u) => (u.id === match.id ? { ...u, adminSubRol } : u))
+            ? prev.usuarios.map((u) => (u.id === match!.id ? { ...u, adminSubRol } : u))
             : prev.usuarios;
         return {
           ...prev,
@@ -302,7 +307,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : rol === 'admin'
             ? `Administrador${adminSubRol ? ` (${adminSubRol})` : ''}`
             : rol === 'instructor'
-              ? 'Instructor'
+              ? `Instructor (${activeUserName || 'Coach Pro'})`
               : 'Superadministrador';
       showToast(`Perfil activo: ${label}`, 'info');
     },

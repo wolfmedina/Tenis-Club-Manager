@@ -364,7 +364,27 @@ export type AdminModule =
   // Nueva estructura de administración y suscripciones
   | 'suscripciones_planes'
   | 'suscripciones_usuarios'
-  | 'woocommerce_pedidos';
+  | 'woocommerce_pedidos'
+  // Módulos exclusivos del portal del Instructor
+  | 'inst_dashboard'
+  | 'inst_agenda'
+  | 'inst_solicitudes'
+  | 'inst_programadas'
+  | 'inst_realizadas'
+  | 'inst_asistencia'
+  | 'inst_alumnos'
+  | 'inst_historial_alumnos'
+  | 'inst_seguimiento'
+  | 'inst_notas_progreso'
+  | 'inst_disponibilidad'
+  | 'inst_tarifas'
+  | 'inst_ingresos'
+  | 'inst_comprobantes'
+  | 'inst_reportes'
+  | 'inst_perfil'
+  | 'inst_datos_cobro'
+  | 'inst_suscripcion'
+  | 'inst_config';
 
 export type SuscripcionEstado =
   | 'Gratuito'

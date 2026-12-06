@@ -438,32 +438,37 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                     Cambiar Perfil Demostración
                   </p>
                   <div className="space-y-1">
-                    {(
-                      [
-                        { rol: 'superadmin', label: 'Superadministrador nacional' },
-                        { rol: 'admin', label: 'Administrador de instalación' },
-                        { rol: 'instructor', label: 'Instructor Head Coach' },
-                      ] as { rol: Role; label: string }[]
-                    ).map((item) => (
-                      <button
-                        key={item.rol}
-                        type="button"
-                        onClick={() => {
-                          switchRole(item.rol);
-                          setShowUserMenu(false);
-                        }}
-                        className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center justify-between transition cursor-pointer ${
-                          currentUser.rol === item.rol
-                            ? 'bg-[#ACD638] text-[#16223B] font-bold'
-                            : 'hover:bg-slate-100 text-slate-700'
-                        }`}
-                      >
-                        <span>{item.label}</span>
-                        {currentUser.rol === item.rol && (
-                          <CheckCircle2 className="w-3.5 h-3.5 text-[#16223B] shrink-0" />
-                        )}
-                      </button>
-                    ))}
+                    {[
+                      { rol: 'superadmin' as Role, label: 'Superadministrador nacional', userId: undefined },
+                      { rol: 'admin' as Role, label: 'Administrador de instalación', userId: undefined },
+                      { rol: 'instructor' as Role, label: 'Instructor: Carlos Méndez (Coach)', userId: 'u_instructor' },
+                      { rol: 'instructor' as Role, label: 'Instructora: María Fernández (Senior)', userId: 'u_instructor_maria' },
+                    ].map((item, idx) => {
+                      const isCurrentActive =
+                        item.userId
+                          ? currentUser.id === item.userId
+                          : currentUser.rol === item.rol && (item.rol !== 'instructor' || !item.userId);
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => {
+                            switchRole(item.rol, undefined, item.userId);
+                            setShowUserMenu(false);
+                          }}
+                          className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center justify-between transition cursor-pointer ${
+                            isCurrentActive
+                              ? 'bg-[#ACD638] text-[#16223B] font-bold'
+                              : 'hover:bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          <span className="truncate">{item.label}</span>
+                          {isCurrentActive && (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-[#16223B] shrink-0 ml-1" />
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
