@@ -1,8 +1,11 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
+  Archive,
   Bell,
+  Check,
   CheckCircle2,
   ChevronDown,
+  ExternalLink,
   LogOut,
   MapPin,
   Menu,
@@ -15,6 +18,16 @@ import {
 import { useApp } from '../context/AppContext';
 import { BrandLogo, PlayerAvatar } from './VisualAssets';
 import type { Role } from '../types/tennis';
+import {
+  archiveComunicadoForUser,
+  COMUNICACIONES_EVENT,
+  getUserInboxComunicados,
+  markAllComunicadosReadForUser,
+  markComunicadoReadForUser,
+  type Comunicado,
+  type InboxComunicadoItem,
+} from '../services/comunicacionesState';
+import { ComunicadoDetailModal } from './modals/ComunicadoDetailModal';
 
 interface HeaderBarProps {
   onToggleSidebar?: () => void;
@@ -33,6 +46,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     switchRole,
     resetDemoData,
     markAllNotificationsRead,
+    showToast,
     logout,
   } = useApp();
 
@@ -41,10 +55,19 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   const [showSedeMenu, setShowSedeMenu] = useState(false);
   const [showNotifsMenu, setShowNotifsMenu] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [notifCategoryFilter, setNotifCategoryFilter] = useState<string>('Todas');
+  const [selectedComunicado, setSelectedComunicado] = useState<Comunicado | null>(null);
+  const [comunicadosTick, setComunicadosTick] = useState(0);
 
   const sedeRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
   const userRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onComUpdate = () => setComunicadosTick((t) => t + 1);
+    window.addEventListener(COMUNICACIONES_EVENT, onComUpdate);
+    return () => window.removeEventListener(COMUNICACIONES_EVENT, onComUpdate);
+  }, []);
 
   // Close menus when clicking outside
   useEffect(() => {
@@ -63,13 +86,48 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const unreadCount = state.notificaciones.filter(
-    (n) => !n.leida && (n.usuarioId === currentUser.id || n.usuarioId === 'ALL')
-  ).length;
+  const comunicadoInbox = useMemo<InboxComunicadoItem[]>(() => {
+    return getUserInboxComunicados(currentUser.id, state);
+  }, [currentUser.id, state, comunicadosTick]);
 
   const userNotifications = state.notificaciones.filter(
     (n) => n.usuarioId === currentUser.id || n.usuarioId === 'ALL'
   );
+
+  const unreadComsCount = comunicadoInbox.filter((item) => !item.entrega.leido).length;
+  const unreadSystemCount = userNotifications.filter((n) => !n.leida).length;
+  const unreadCount = unreadComsCount + unreadSystemCount;
+
+  const filteredComunicadoInbox = useMemo(() => {
+    if (notifCategoryFilter === 'Todas') return comunicadoInbox;
+    return comunicadoInbox.filter((item) => {
+      if (notifCategoryFilter === 'Institucional') {
+        return (
+          item.comunicado.tipoComunicado === 'Avisos institucionales' ||
+          item.comunicado.tipoComunicado === 'Mantenimiento programado' ||
+          item.comunicado.tipoComunicado === 'Actualizaciones de la plataforma'
+        );
+      }
+      if (notifCategoryFilter === 'Deportiva') {
+        return (
+          item.comunicado.tipoComunicado === 'Información deportiva' ||
+          item.comunicado.tipoComunicado === 'Invitaciones a torneos'
+        );
+      }
+      if (notifCategoryFilter === 'Comercial') {
+        return item.comunicado.clasificacion === 'Comercial / Promocional';
+      }
+      if (notifCategoryFilter === 'Administrativa') {
+        return (
+          item.comunicado.tipoComunicado === 'Información para instalaciones' ||
+          item.comunicado.tipoComunicado === 'Avisos administrativos individuales' ||
+          item.comunicado.tipoComunicado === 'Nuevas funcionalidades' ||
+          item.comunicado.tipoComunicado === 'Beneficios para instructores'
+        );
+      }
+      return true;
+    });
+  }, [comunicadoInbox, notifCategoryFilter]);
 
   // Search results calculation
   const searchResults = React.useMemo(() => {
@@ -341,57 +399,154 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             )}
           </div>
 
-          {/* Notifications Dropdown */}
+          {/* Notifications Center Dropdown */}
           <div className="relative" ref={notifRef}>
             <button
               type="button"
-              onClick={() => {
-                setShowNotifsMenu((v) => !v);
-                if (!showNotifsMenu) markAllNotificationsRead();
-              }}
-              aria-label="Notificaciones"
+              onClick={() => setShowNotifsMenu((v) => !v)}
+              aria-label="Centro de Notificaciones"
               className="relative p-2 rounded-xl text-slate-200 hover:text-white hover:bg-white/10 transition cursor-pointer"
             >
               <Bell className="w-5 h-5" />
               {unreadCount > 0 && (
-                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#ACD638] ring-2 ring-[#18243E]" />
+                <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#ACD638] text-[#121C30] text-[10px] font-black flex items-center justify-center ring-2 ring-[#18243E] tabular-nums">
+                  {unreadCount}
+                </span>
               )}
             </button>
 
             {showNotifsMenu && (
-              <div className="absolute right-0 top-full mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-2xl border border-slate-200 text-[#1E2B45] p-3 z-50 animate-in fade-in slide-in-from-top-1">
-                <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
+              <div className="absolute right-0 top-full mt-2 w-80 sm:w-[420px] bg-white rounded-2xl shadow-2xl border border-slate-200 text-[#1E2B45] p-3.5 z-50 animate-in fade-in slide-in-from-top-1 space-y-2.5">
+                <div className="flex items-center justify-between pb-2 border-b border-slate-100">
                   <div className="flex items-center gap-1.5">
                     <Bell className="w-4 h-4 text-[#273758]" />
-                    <span className="text-xs font-bold text-[#1E2B45]">
-                      Notificaciones ({userNotifications.length})
+                    <span className="text-xs font-extrabold text-[#1E2B45]">
+                      Centro de Notificaciones ({unreadCount} sin leer)
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      markAllNotificationsRead();
-                      setShowNotifsMenu(false);
-                    }}
-                    className="text-[11px] font-semibold text-[#5E8210] hover:underline"
-                  >
-                    Marcar leídas
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          markAllNotificationsRead();
+                          markAllComunicadosReadForUser(currentUser.id, state);
+                          showToast('Todas las notificaciones marcadas como leídas.', 'info');
+                        }}
+                        className="text-[11px] font-bold text-[#5E8210] hover:underline cursor-pointer"
+                      >
+                        Marcar todo leído
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowNotifsMenu(false)}
+                      className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
 
-                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                  {userNotifications.slice(0, 6).map((n) => (
-                    <div
-                      key={n.id}
-                      className="p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 transition text-xs space-y-0.5"
+                {/* Category Filter */}
+                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-1">
+                  {['Todas', 'Institucional', 'Administrativa', 'Deportiva', 'Comercial'].map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setNotifCategoryFilter(cat)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
+                        notifCategoryFilter === cat
+                          ? 'bg-[#273758] text-white'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-[#1E2B45]">{n.titulo}</span>
-                        <span className="text-[10px] text-slate-400">{n.fechaTexto}</span>
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                  {filteredComunicadoInbox.map(({ comunicado, entrega }) => (
+                    <div
+                      key={comunicado.comunicadoId}
+                      className={`p-3 rounded-xl border transition text-xs space-y-1.5 ${
+                        entrega.leido
+                          ? 'bg-slate-50 border-slate-200 text-slate-600'
+                          : 'bg-[#ACD638]/10 border-[#ACD638]/50 text-[#1E2B45]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500">
+                        <span className="font-bold text-[#5E8210]">{comunicado.tipoComunicado}</span>
+                        <span className="tabular-nums">{comunicado.fechaPublicacion}</span>
                       </div>
-                      <p className="text-slate-600 text-[11px] leading-relaxed">{n.mensaje}</p>
+                      <p className="font-extrabold text-[#1E2B45] leading-snug">
+                        {comunicado.titulo}
+                      </p>
+                      <p className="text-[11px] text-slate-600 line-clamp-2">
+                        {comunicado.mensaje.replace(/[#*_]/g, '')}
+                      </p>
+                      <div className="flex items-center justify-between pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            markComunicadoReadForUser(comunicado.comunicadoId, currentUser.id, state);
+                            setSelectedComunicado(comunicado);
+                            setShowNotifsMenu(false);
+                          }}
+                          className="text-[11px] font-extrabold text-[#273758] hover:underline cursor-pointer"
+                        >
+                          Abrir comunicado completo
+                        </button>
+                        <div className="flex items-center gap-2">
+                          {!entrega.leido && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                markComunicadoReadForUser(comunicado.comunicadoId, currentUser.id, state)
+                              }
+                              className="p-1 rounded hover:bg-white text-[#5E8210] cursor-pointer"
+                              title="Marcar como leído"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              archiveComunicadoForUser(comunicado.comunicadoId, currentUser.id, state);
+                              showToast('Comunicado archivado de tu bandeja.', 'info');
+                            }}
+                            className="p-1 rounded hover:bg-white text-slate-400 hover:text-slate-600 cursor-pointer"
+                            title="Archivar"
+                          >
+                            <Archive className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   ))}
+
+                  {notifCategoryFilter === 'Todas' &&
+                    userNotifications.slice(0, 4).map((n) => (
+                      <div
+                        key={n.id}
+                        className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-xs space-y-0.5"
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-[#1E2B45]">{n.titulo}</span>
+                          <span className="text-[10px] text-slate-400">{n.fechaTexto}</span>
+                        </div>
+                        <p className="text-slate-600 text-[11px] leading-relaxed">{n.mensaje}</p>
+                      </div>
+                    ))}
+
+                  {filteredComunicadoInbox.length === 0 &&
+                    (notifCategoryFilter !== 'Todas' || userNotifications.length === 0) && (
+                      <p className="text-xs text-slate-400 py-6 text-center">
+                        No hay comunicados en esta categoría para tu perfil.
+                      </p>
+                    )}
                 </div>
               </div>
             )}
@@ -501,6 +656,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </div>
         </div>
       </div>
+
+      <ComunicadoDetailModal
+        comunicado={selectedComunicado}
+        onClose={() => setSelectedComunicado(null)}
+        onNavigateInternal={(mod) => onNavigateModule?.(mod)}
+        onActionToast={(msg) => showToast(msg, 'info')}
+      />
     </header>
   );
 };

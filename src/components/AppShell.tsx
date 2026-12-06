@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   LogOut,
   MapPin,
+  Megaphone,
   Menu,
   RotateCcw,
   Scale,
@@ -57,6 +58,7 @@ import { AdminSuperManagerDashboardView } from './views/admin/AdminSuperManagerD
 import { AdminPlansSubscriptionsView } from './views/admin/AdminPlansSubscriptionsView';
 import { AdminSubscribersView } from './views/admin/AdminSubscribersView';
 import { AdminWooCommerceEmulationView } from './views/admin/AdminWooCommerceEmulationView';
+import { AdminComunicacionesView } from './views/admin/AdminComunicacionesView';
 import { InstructorDashboardView } from './views/admin/InstructorDashboardView';
 import { NewBookingModal } from './modals/NewBookingModal';
 
@@ -87,9 +89,11 @@ export const AppShell: React.FC = () => {
     } else {
       if (activeModule.startsWith('inst_')) {
         setActiveModule('dashboard');
+      } else if (activeModule === 'comunicaciones' && currentUser.rol !== 'superadmin') {
+        setActiveModule('dashboard');
       }
     }
-  }, [currentUser.rol]);
+  }, [currentUser.rol, activeModule]);
 
   // Filter navigation items dynamically based on role permissions
   const navItems = useMemo<NavItemDef[]>(() => {
@@ -103,6 +107,7 @@ export const AppShell: React.FC = () => {
         { id: 'reportes_financieros' as AdminModule, label: 'Reportes Globales', icon: BarChart3, isActive: activeModule === 'reportes_financieros' },
         { id: 'suscripciones_planes' as AdminModule, label: 'Planes y Suscripciones', icon: Layers, isActive: activeModule === 'suscripciones_planes' || activeModule === 'suscripciones_usuarios' },
         { id: 'woocommerce_pedidos' as AdminModule, label: 'Pedidos WooCommerce', icon: Wallet, isActive: activeModule === 'woocommerce_pedidos' },
+        { id: 'comunicaciones' as AdminModule, label: 'Comunicaciones', icon: Megaphone, isActive: activeModule === 'comunicaciones' },
         { id: 'config_general' as AdminModule, label: 'Configuración Global', icon: Settings, isActive: activeModule === 'config_general' },
       ];
     } else if (currentUser.rol === 'admin') {
@@ -470,6 +475,8 @@ export const AppShell: React.FC = () => {
           {activeModule === 'suscripciones_usuarios' && <AdminSubscribersView />}
 
           {activeModule === 'woocommerce_pedidos' && <AdminWooCommerceEmulationView />}
+
+          {activeModule === 'comunicaciones' && <AdminComunicacionesView />}
 
           {(activeModule === 'config_general' ||
             activeModule === 'usuarios_admin' ||

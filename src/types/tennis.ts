@@ -365,6 +365,7 @@ export type AdminModule =
   | 'suscripciones_planes'
   | 'suscripciones_usuarios'
   | 'woocommerce_pedidos'
+  | 'comunicaciones'
   // Módulos exclusivos del portal del Instructor
   | 'inst_dashboard'
   | 'inst_agenda'
