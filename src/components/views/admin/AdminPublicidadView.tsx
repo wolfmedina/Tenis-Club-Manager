@@ -1,16 +1,23 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Archive,
   BarChart3,
+  Check,
   CheckCircle2,
-  Clock,
+  Code2,
   Copy,
+  Crop,
   Edit3,
   Eye,
-  Filter,
+  Image as ImageIcon,
+  Layers,
+  LayoutGrid,
+  List,
   Lock,
   Monitor,
   MousePointerClick,
+  Palette,
   Pause,
   Play,
   Plus,
@@ -20,101 +27,124 @@ import {
   Sliders,
   Smartphone,
   Sparkles,
+  Tablet,
   Trash2,
   TrendingUp,
-  X,
+  Upload,
   XCircle,
+  FileText,
 } from 'lucide-react';
 import { useApp } from '../../../context/AppContext';
 import {
+  AD_CATEGORIAS_COMERCIALES,
+  AD_COLOR_PALETTES,
+  AD_ETIQUETAS,
+  AD_LIMITS,
   AD_PLACEMENTS,
+  AD_TARGET_AUDIENCES,
+  addToAdMediaLibrary,
+  buildAppFullBannerPayload,
   computeCtrPct,
   computeDismissRatePct,
-  createDefaultCommercialRules,
-  createDefaultSponsorRules,
-  evaluateAdVisibility,
+  cropExistingImageUrl,
+  DEFAULT_AD_STYLE,
+  DEFAULT_PHOTO_CROP,
   loadAdCampaigns,
+  loadAdMediaLibrary,
+  optimizeAdImageFile,
   PUBLICIDAD_EVENT,
+  removeFromAdMediaLibrary,
   resetAdPublicidadDemo,
-  resetScopeExposures,
+  resolveAccessibleBannerColors,
   saveAdCampaigns,
   type AdCampaign,
   type AdCampaignStatus,
   type AdCampaignType,
+  type AdEtiqueta,
+  type AdMediaLibraryItem,
   type AdPlacementId,
-  type AdPlanFrequencyRule,
-  type AdUserPlan,
+  type AdTargetAudience,
 } from '../../../services/publicidadState';
-import { AdBannerSlot } from '../../ads/AdBannerSlot';
+import { OfficialAdBannerCard } from '../../ads/AdBannerSlot';
+import { AppFullPreviewFrame } from '../../ads/AppFullPreviewFrame';
+import { AdminInformesPublicitariosView } from './AdminInformesPublicitariosView';
 
-type PubTab = 'dashboard' | 'campanas' | 'preview' | 'patrocinadores';
+type PubTab = 'dashboard' | 'campanas' | 'editor' | 'preview' | 'informes';
+type EditorStep = 1 | 2 | 3 | 4 | 5;
 
-const PREVIEW_SCOPE_KEY = 'tcp_pub_interactive_preview';
-
-function buildEmptyCampaign(tipo: AdCampaignType): AdCampaign {
+function createBlankCampaign(tipo: AdCampaignType): AdCampaign {
   const isSponsor = tipo === 'patrocinador_permanente';
   return {
     id: `ad_camp_${Date.now()}`,
-    nombre: isSponsor ? 'Nuevo Patrocinador Oficial' : 'Nueva Campaña Comercial',
-    anunciante: isSponsor ? 'Marca Oficial Demo' : 'Anunciante Demo',
+    nombre: isSponsor ? 'Nuevo Patrocinador Oficial' : 'Nueva Campaña Visual',
+    anunciante: isSponsor ? 'Marca Oficial' : 'Comercio Deportivo Demo',
+    categoriaComercial: AD_CATEGORIAS_COMERCIALES[0],
+    etiquetaPublicitaria: isSponsor ? 'Patrocinador oficial' : 'Promoción especial',
     tipo,
-    estado: 'Activa',
+    estado: 'Borrador',
     titulo: isSponsor
       ? 'Patrocinador Oficial de Sección'
-      : 'Promoción especial para jugadores del club',
+      : 'Beneficio exclusivo para miembros',
     descripcion: isSponsor
-      ? 'Presencia institucional permanente sin botón de cierre.'
-      : 'Beneficio exclusivo reservado para miembros activos.',
-    ctaTexto: isSponsor ? 'Conocer más' : 'Ver oferta',
+      ? 'Presencia oficial permanente en espacio reducido.'
+      : 'Presenta tu membresía digital en sede para activar tu descuento deportivo.',
+    ctaTexto: isSponsor ? 'Conocer más' : 'Ver promoción',
     enlaceUrl: 'https://manager.tenisclub.net/promociones/demo',
-    imagenUrl: isSponsor ? undefined : '/assets/photos/privadas/privada_04.webp',
-    marcaColor: isSponsor ? '#1E3A8A' : '#273758',
-    marcaIniciales: isSponsor ? 'PO' : 'AD',
-    ubicaciones: isSponsor ? ['app_ranking'] : ['app_inicio', 'manager_dashboard'],
+    imagenUrl: isSponsor ? undefined : '/assets/photos/privadas/privada_02.webp',
+    fondoImagenUrl: undefined,
+    encuadreFoto: { ...DEFAULT_PHOTO_CROP },
+    estiloVisual: { ...DEFAULT_AD_STYLE },
+    ubicaciones: isSponsor ? ['app_ranking'] : ['app_inicio', 'app_canchas'],
+    perfilesDestinatarios: ['Todos los usuarios'],
+    fechaInicio: '2026-12-06',
+    fechaFin: '2027-01-31',
+    prioridad: 'Alta',
+    rotacion: 'Por prioridad',
     permitirCerrar: !isSponsor,
-    reglas: isSponsor
-      ? createDefaultSponsorRules()
-      : {
-          gratuito: createDefaultCommercialRules('gratuito'),
-          premium: createDefaultCommercialRules('premium'),
-        },
     stats: { impresiones: 0, clics: 0, cierres: 0, reaparicionesVisibles: 0 },
-    statsPorPlan: {
-      gratuito: { impresiones: 0, clics: 0, cierres: 0, reaparicionesVisibles: 0 },
-      premium: { impresiones: 0, clics: 0, cierres: 0, reaparicionesVisibles: 0 },
-    },
-    fechaInicio: '2026-12-05',
-    actualizadaEn: '2026-12-05',
+    actualizadaEn: '2026-12-06',
   };
 }
 
 export const AdminPublicidadView: React.FC = () => {
   const { currentUser, showToast } = useApp();
 
-  const [activeTab, setActiveTab] = useState<PubTab>('dashboard');
+  const [activeTab, setActiveTab] = useState<PubTab>('campanas');
   const [campaigns, setCampaigns] = useState<AdCampaign[]>(() => loadAdCampaigns());
-  const [planFilter, setPlanFilter] = useState<'global' | 'gratuito' | 'premium'>('global');
-  const [typeFilter, setTypeFilter] = useState<'all' | AdCampaignType>('all');
+  const [mediaLibrary, setMediaLibrary] = useState<AdMediaLibraryItem[]>(() =>
+    loadAdMediaLibrary()
+  );
+
+  // Gallery & filter states
   const [statusFilter, setStatusFilter] = useState<'all' | AdCampaignStatus>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | AdCampaignType>('all');
+  const [galleryMode, setGalleryMode] = useState<'galeria' | 'tabla'>('galeria');
 
-  // Editor state
-  const [editingCampaign, setEditingCampaign] = useState<AdCampaign | null>(null);
-  const [editingRulePlan, setEditingRulePlan] = useState<AdUserPlan>('gratuito');
+  // Visual Editor state
+  const [draftCampaign, setDraftCampaign] = useState<AdCampaign>(() =>
+    JSON.parse(JSON.stringify(loadAdCampaigns()[0] || createBlankCampaign('banner_comercial')))
+  );
+  const [editorStep, setEditorStep] = useState<EditorStep>(1);
+  const [editorPreviewDevice, setEditorPreviewDevice] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
+  const [editorPreviewPlacement, setEditorPreviewPlacement] = useState<AdPlacementId>('app_inicio');
+  const [editorReloadSeq, setEditorReloadSeq] = useState<number>(1);
+  const [showJsonSchema, setShowJsonSchema] = useState<boolean>(false);
+  const [isProcessingImage, setIsProcessingImage] = useState<boolean>(false);
 
-  // Interactive Preview Sandbox state
-  const [previewEnv, setPreviewEnv] = useState<'app_full' | 'manager'>('app_full');
-  const [previewPlan, setPreviewPlan] = useState<AdUserPlan>('gratuito');
-  const [previewPlacement, setPreviewPlacement] = useState<AdPlacementId>('app_inicio');
-  const [previewDevice, setPreviewDevice] = useState<'mobile' | 'desktop'>('desktop');
-  const [previewReloadSeq, setPreviewReloadSeq] = useState<number>(1);
-  const [previewVirtualOffsetMs, setPreviewVirtualOffsetMs] = useState<number>(0);
-  const [previewTick, setPreviewTick] = useState<number>(0);
+  // Interactive Full Preview tab state
+  const [simDevice, setSimDevice] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
+  const [simPlacement, setSimPlacement] = useState<AdPlacementId>('app_inicio');
+  const [simAudience, setSimAudience] = useState<AdTargetAudience | 'all'>('all');
+  const [simReloadSeq, setSimReloadSeq] = useState<number>(1);
+  const [simFocusedCampaignId, setSimFocusedCampaignId] = useState<string>('AUTO');
+  const [simLastClosedNotice, setSimLastClosedNotice] = useState<string>('');
+
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const bgInputRef = useRef<HTMLInputElement>(null);
+  const logoInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const sync = () => {
-      setCampaigns(loadAdCampaigns());
-      setPreviewTick((t) => t + 1);
-    };
+    const sync = () => setCampaigns(loadAdCampaigns());
     window.addEventListener(PUBLICIDAD_EVENT, sync);
     return () => window.removeEventListener(PUBLICIDAD_EVENT, sync);
   }, []);
@@ -129,250 +159,271 @@ export const AdminPublicidadView: React.FC = () => {
           Módulo exclusivo del Super Admin
         </h2>
         <p className="text-xs text-slate-600">
-          La configuración de publicidad, reglas de frecuencia y patrocinadores oficiales solo puede ser administrada por el Superadministrador Nacional.
+          El editor visual de banners, distribución y estadísticas publicitarias solo puede ser gestionado por el Superadministrador Nacional.
         </p>
       </div>
     );
   }
 
-  // Aggregated KPIs respecting planFilter and typeFilter
-  const filteredForDashboard = useMemo(() => {
-    return campaigns.filter((c) => typeFilter === 'all' || c.tipo === typeFilter);
-  }, [campaigns, typeFilter]);
-
-  const dashboardMetrics = useMemo(() => {
+  // ==================== DASHBOARD METRICS ====================
+  const dashboardStats = useMemo(() => {
+    const list = campaigns.filter((c) => typeFilter === 'all' || c.tipo === typeFilter);
     let impresiones = 0;
     let clics = 0;
     let cierres = 0;
     let reapariciones = 0;
 
-    for (const c of filteredForDashboard) {
-      const s = planFilter === 'global' ? c.stats : c.statsPorPlan[planFilter];
-      impresiones += s.impresiones;
-      clics += s.clics;
-      cierres += s.cierres;
-      reapariciones += s.reaparicionesVisibles;
+    for (const c of list) {
+      impresiones += c.stats.impresiones;
+      clics += c.stats.clics;
+      cierres += c.stats.cierres;
+      reapariciones += c.stats.reaparicionesVisibles;
     }
 
     const ctr = computeCtrPct(impresiones, clics);
     const tasaCierre = computeDismissRatePct(impresiones, cierres);
+    const highFriction = list
+      .filter(
+        (c) =>
+          c.tipo === 'banner_comercial' &&
+          c.stats.impresiones > 0 &&
+          computeDismissRatePct(c.stats.impresiones, c.stats.cierres) >= 20
+      )
+      .sort(
+        (a, b) =>
+          computeDismissRatePct(b.stats.impresiones, b.stats.cierres) -
+          computeDismissRatePct(a.stats.impresiones, a.stats.cierres)
+      );
 
-    const highFrictionCampaigns = filteredForDashboard
-      .filter((c) => c.tipo === 'banner_comercial')
-      .map((c) => {
-        const s = planFilter === 'global' ? c.stats : c.statsPorPlan[planFilter];
-        return {
-          campaign: c,
-          impresiones: s.impresiones,
-          cierres: s.cierres,
-          tasaCierre: computeDismissRatePct(s.impresiones, s.cierres),
-        };
-      })
-      .filter((row) => row.impresiones > 0 && row.tasaCierre >= 20)
-      .sort((a, b) => b.tasaCierre - a.tasaCierre);
+    return { list, impresiones, clics, cierres, reapariciones, ctr, tasaCierre, highFriction };
+  }, [campaigns, typeFilter]);
 
-    return {
-      impresiones,
-      clics,
-      cierres,
-      reapariciones,
-      ctr,
-      tasaCierre,
-      highFrictionCampaigns,
-    };
-  }, [filteredForDashboard, planFilter]);
-
-  const planComparison = useMemo(() => {
-    const sumPlan = (plan: AdUserPlan) => {
-      let impresiones = 0;
-      let clics = 0;
-      let cierres = 0;
-      let reapariciones = 0;
-      for (const c of filteredForDashboard) {
-        impresiones += c.statsPorPlan[plan].impresiones;
-        clics += c.statsPorPlan[plan].clics;
-        cierres += c.statsPorPlan[plan].cierres;
-        reapariciones += c.statsPorPlan[plan].reaparicionesVisibles;
-      }
-      return {
-        impresiones,
-        clics,
-        cierres,
-        reapariciones,
-        ctr: computeCtrPct(impresiones, clics),
-        tasaCierre: computeDismissRatePct(impresiones, cierres),
-      };
-    };
-    return {
-      gratuito: sumPlan('gratuito'),
-      premium: sumPlan('premium'),
-    };
-  }, [filteredForDashboard]);
-
-  const filteredCampaignList = useMemo(() => {
+  const filteredCampaigns = useMemo(() => {
     return campaigns.filter((c) => {
-      if (typeFilter !== 'all' && c.tipo !== typeFilter) return false;
       if (statusFilter !== 'all' && c.estado !== statusFilter) return false;
+      if (typeFilter !== 'all' && c.tipo !== typeFilter) return false;
       return true;
     });
-  }, [campaigns, typeFilter, statusFilter]);
+  }, [campaigns, statusFilter, typeFilter]);
 
-  const sponsorCampaigns = useMemo(
-    () => campaigns.filter((c) => c.tipo === 'patrocinador_permanente'),
-    [campaigns]
-  );
-
-  // Campaign mutations
-  const persistAndRefresh = (next: AdCampaign[], toastMsg?: string) => {
+  // ==================== CAMPAIGN MUTATIONS ====================
+  const persistCampaigns = (next: AdCampaign[], msg?: string) => {
     saveAdCampaigns(next);
     setCampaigns(next);
-    if (toastMsg) showToast(toastMsg, 'success');
+    if (msg) showToast(msg, 'success');
   };
 
-  const handleToggleStatus = (id: string) => {
-    const next = campaigns.map((c) => {
-      if (c.id !== id) return c;
-      const nextStatus: AdCampaignStatus = c.estado === 'Activa' ? 'Pausada' : 'Activa';
-      return { ...c, estado: nextStatus, actualizadaEn: '2026-12-05' };
-    });
-    persistAndRefresh(next, 'Estado de campaña actualizado.');
+  const openEditorWithCampaign = (camp: AdCampaign, startStep: EditorStep = 1) => {
+    const cloned: AdCampaign = JSON.parse(JSON.stringify(camp));
+    setDraftCampaign(cloned);
+    setEditorStep(startStep);
+    if (cloned.ubicaciones.length > 0) {
+      setEditorPreviewPlacement(cloned.ubicaciones[0]);
+    }
+    setActiveTab('editor');
   };
 
-  const handleDuplicate = (camp: AdCampaign) => {
+  const handleSaveDraftWithStatus = (targetStatus?: AdCampaignStatus) => {
+    if (!draftCampaign.anunciante.trim() || !draftCampaign.titulo.trim()) {
+      showToast('Completa al menos el nombre del anunciante y el titular principal.', 'error');
+      return;
+    }
+    if (draftCampaign.ubicaciones.length === 0) {
+      showToast('Selecciona al menos una ubicación de destino en el Paso 5.', 'error');
+      return;
+    }
+
+    const nextCamp: AdCampaign = {
+      ...draftCampaign,
+      estado: targetStatus ?? draftCampaign.estado,
+      permitirCerrar: draftCampaign.tipo === 'banner_comercial',
+      actualizadaEn: '2026-12-06',
+    };
+
+    const exists = campaigns.some((c) => c.id === nextCamp.id);
+    const next = exists
+      ? campaigns.map((c) => (c.id === nextCamp.id ? nextCamp : c))
+      : [nextCamp, ...campaigns];
+
+    setDraftCampaign(nextCamp);
+    persistCampaigns(
+      next,
+      nextCamp.estado === 'Activa'
+        ? 'Campaña activada y publicada en vista local.'
+        : nextCamp.estado === 'Programada'
+          ? 'Campaña programada correctamente.'
+          : 'Campaña guardada correctamente.'
+    );
+  };
+
+  const handleSetCampaignStatus = (id: string, nextStatus: AdCampaignStatus) => {
+    const next = campaigns.map((c) =>
+      c.id === id ? { ...c, estado: nextStatus, actualizadaEn: '2026-12-06' } : c
+    );
+    persistCampaigns(next, `Campaña marcada como ${nextStatus}.`);
+  };
+
+  const handleDuplicateCampaign = (camp: AdCampaign) => {
     const copy: AdCampaign = {
       ...JSON.parse(JSON.stringify(camp)),
       id: `ad_camp_${Date.now()}`,
       nombre: `${camp.nombre} (Copia)`,
       estado: 'Borrador',
       stats: { impresiones: 0, clics: 0, cierres: 0, reaparicionesVisibles: 0 },
-      statsPorPlan: {
-        gratuito: { impresiones: 0, clics: 0, cierres: 0, reaparicionesVisibles: 0 },
-        premium: { impresiones: 0, clics: 0, cierres: 0, reaparicionesVisibles: 0 },
-      },
-      actualizadaEn: '2026-12-05',
+      actualizadaEn: '2026-12-06',
     };
-    persistAndRefresh([copy, ...campaigns], 'Campaña duplicada como borrador.');
+    persistCampaigns([copy, ...campaigns], 'Campaña duplicada como borrador.');
+    openEditorWithCampaign(copy, 1);
   };
 
-  const handleDelete = (id: string) => {
-    const next = campaigns.filter((c) => c.id !== id);
-    persistAndRefresh(next, 'Campaña eliminada del listado.');
-  };
-
-  const handleSaveEditor = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingCampaign) return;
-    if (!editingCampaign.nombre.trim() || !editingCampaign.titulo.trim()) {
-      showToast('Completa el nombre de campaña y el título visible.', 'error');
-      return;
-    }
-    if (editingCampaign.ubicaciones.length === 0) {
-      showToast('Selecciona al menos una ubicación en App Full o Manager.', 'error');
-      return;
-    }
-
-    const normalized: AdCampaign = {
-      ...editingCampaign,
-      permitirCerrar:
-        editingCampaign.tipo === 'patrocinador_permanente' ? false : editingCampaign.permitirCerrar,
-      actualizadaEn: '2026-12-05',
-    };
-
-    const exists = campaigns.some((c) => c.id === normalized.id);
-    const next = exists
-      ? campaigns.map((c) => (c.id === normalized.id ? normalized : c))
-      : [normalized, ...campaigns];
-    persistAndRefresh(next, 'Configuración publicitaria guardada.');
-    setEditingCampaign(null);
-  };
-
-  const updateEditingRule = (
-    plan: AdUserPlan,
-    patch: Partial<AdPlanFrequencyRule>
-  ) => {
-    if (!editingCampaign) return;
-    setEditingCampaign({
-      ...editingCampaign,
-      reglas: {
-        ...editingCampaign.reglas,
-        [plan]: {
-          ...editingCampaign.reglas[plan],
-          ...patch,
-        },
-      },
-    });
-  };
-
-  const applyRulePreset = (preset: 'balanced' | 'low_friction' | 'once_per_session') => {
-    if (!editingCampaign) return;
-    if (preset === 'balanced') {
-      updateEditingRule(editingRulePlan, {
-        habilitadoParaPlan: true,
-        permitirCerrar: true,
-        reaparecerAlRecargar: true,
-        reaparecerAlCambiarSeccion: true,
-        reaparecerDespuesTiempo: true,
-        tiempoReaparicionSeg: 45,
-        permanecerOcultoSesion: false,
-        intervaloMinimoSeg: 20,
-        maxImpresionesSesion: 4,
-      });
-    } else if (preset === 'low_friction') {
-      updateEditingRule(editingRulePlan, {
-        habilitadoParaPlan: true,
-        permitirCerrar: true,
-        reaparecerAlRecargar: false,
-        reaparecerAlCambiarSeccion: false,
-        reaparecerDespuesTiempo: false,
-        tiempoReaparicionSeg: 180,
-        permanecerOcultoSesion: true,
-        intervaloMinimoSeg: 120,
-        maxImpresionesSesion: 1,
-      });
-    } else {
-      updateEditingRule(editingRulePlan, {
-        habilitadoParaPlan: true,
-        permitirCerrar: true,
-        reaparecerAlRecargar: false,
-        reaparecerAlCambiarSeccion: false,
-        reaparecerDespuesTiempo: false,
-        tiempoReaparicionSeg: 0,
-        permanecerOcultoSesion: true,
-        intervaloMinimoSeg: 0,
-        maxImpresionesSesion: 1,
-      });
-    }
-    showToast(`Preajuste aplicado para usuarios ${editingRulePlan}.`, 'info');
-  };
-
-  // Interactive preview helpers
-  const envPlacements = useMemo(() => {
-    return AD_PLACEMENTS.filter((p) =>
-      previewEnv === 'app_full' ? p.entorno === 'App Full' : p.entorno === 'Manager'
+  const handleDeleteCampaign = (id: string) => {
+    persistCampaigns(
+      campaigns.filter((c) => c.id !== id),
+      'Campaña eliminada.'
     );
-  }, [previewEnv]);
-
-  const handleSwitchPreviewEnv = (env: 'app_full' | 'manager') => {
-    setPreviewEnv(env);
-    setPreviewPlacement(env === 'app_full' ? 'app_inicio' : 'manager_dashboard');
   };
 
-  const previewDiagnostics = useMemo(() => {
-    const nowMs = Date.now() + previewVirtualOffsetMs;
-    return campaigns
-      .filter((c) => c.ubicaciones.includes(previewPlacement))
-      .map((campaign) => ({
-        campaign,
-        evaluation: evaluateAdVisibility(campaign, {
-          placementId: previewPlacement,
-          userPlan: previewPlan,
-          scopeKey: PREVIEW_SCOPE_KEY,
-          currentSection: previewPlacement,
-          reloadSeq: previewReloadSeq,
-          nowMs,
-        }),
+  const handleVisualizeCampaign = (camp: AdCampaign) => {
+    setSimFocusedCampaignId(camp.id);
+    if (camp.ubicaciones.length > 0) {
+      setSimPlacement(camp.ubicaciones[0]);
+    }
+    setSimLastClosedNotice('');
+    setActiveTab('preview');
+  };
+
+  // ==================== IMAGE UPLOAD & CROP HANDLERS ====================
+  const handleUploadCommercialPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsProcessingImage(true);
+    try {
+      const res = await optimizeAdImageFile(file, {
+        maxWidth: 1000,
+        maxHeight: 620,
+        aspecto: draftCampaign.encuadreFoto.aspecto,
+        posX: draftCampaign.encuadreFoto.posX,
+        posY: draftCampaign.encuadreFoto.posY,
+        zoom: draftCampaign.encuadreFoto.zoom,
+      });
+      setDraftCampaign((prev) => ({ ...prev, imagenUrl: res.dataUrl }));
+      const nextLib = addToAdMediaLibrary({
+        id: `up_${Date.now()}`,
+        nombre: file.name.replace(/\.[^.]+$/, '').slice(0, 28) || 'Foto comercial',
+        url: res.dataUrl,
+        origen: 'subida',
+        tamanoKb: res.sizeKb,
+      });
+      setMediaLibrary(nextLib);
+      showToast(`Fotografía optimizada (${res.sizeKb} KB WebP) y añadida a la biblioteca.`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error al procesar imagen.', 'error');
+    } finally {
+      setIsProcessingImage(false);
+    }
+  };
+
+  const handleUploadBackgroundPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsProcessingImage(true);
+    try {
+      const res = await optimizeAdImageFile(file, {
+        maxWidth: 1080,
+        maxHeight: 420,
+        aspecto: '16:9',
+      });
+      setDraftCampaign((prev) => ({ ...prev, fondoImagenUrl: res.dataUrl }));
+      const nextLib = addToAdMediaLibrary({
+        id: `bg_${Date.now()}`,
+        nombre: `Fondo · ${file.name.replace(/\.[^.]+$/, '').slice(0, 20)}`,
+        url: res.dataUrl,
+        origen: 'subida',
+        tamanoKb: res.sizeKb,
+      });
+      setMediaLibrary(nextLib);
+      showToast(`Imagen de fondo optimizada (${res.sizeKb} KB).`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error al procesar fondo.', 'error');
+    } finally {
+      setIsProcessingImage(false);
+    }
+  };
+
+  const handleUploadLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsProcessingImage(true);
+    try {
+      const res = await optimizeAdImageFile(file, {
+        maxWidth: 220,
+        maxHeight: 220,
+        aspecto: '1:1',
+      });
+      setDraftCampaign((prev) => ({ ...prev, logoUrl: res.dataUrl }));
+      showToast(`Logotipo optimizado (${res.sizeKb} KB).`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Error al procesar logotipo.', 'error');
+    } finally {
+      setIsProcessingImage(false);
+    }
+  };
+
+  const handleApplyCanvasCrop = async () => {
+    if (!draftCampaign.imagenUrl) return;
+    setIsProcessingImage(true);
+    try {
+      const res = await cropExistingImageUrl(draftCampaign.imagenUrl, {
+        maxWidth: 960,
+        maxHeight: 600,
+        aspecto: draftCampaign.encuadreFoto.aspecto,
+        posX: draftCampaign.encuadreFoto.posX,
+        posY: draftCampaign.encuadreFoto.posY,
+        zoom: draftCampaign.encuadreFoto.zoom,
+      });
+      setDraftCampaign((prev) => ({
+        ...prev,
+        imagenUrl: res.dataUrl,
+        encuadreFoto: { ...prev.encuadreFoto, posX: 50, posY: 50, zoom: 1 },
       }));
-  }, [campaigns, previewPlacement, previewPlan, previewReloadSeq, previewVirtualOffsetMs, previewTick]);
+      showToast(`Recorte aplicado y optimizado (${res.sizeKb} KB WebP).`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'No se pudo recortar la imagen.', 'error');
+    } finally {
+      setIsProcessingImage(false);
+    }
+  };
+
+  // Legibility & WCAG diagnostics for Editor
+  const contrastAudit = useMemo(
+    () => resolveAccessibleBannerColors(draftCampaign.estiloVisual),
+    [draftCampaign.estiloVisual]
+  );
+
+  const mobileLegibilityIssues = useMemo(() => {
+    const warnings: string[] = [];
+    if (draftCampaign.anunciante.length > AD_LIMITS.anunciante) {
+      warnings.push(`Anunciante supera ${AD_LIMITS.anunciante} caracteres`);
+    }
+    if (draftCampaign.titulo.length > AD_LIMITS.titulo) {
+      warnings.push(`Titular supera ${AD_LIMITS.titulo} caracteres`);
+    }
+    if (draftCampaign.descripcion.length > AD_LIMITS.descripcion) {
+      warnings.push(`Descripción supera ${AD_LIMITS.descripcion} caracteres`);
+    }
+    if (draftCampaign.ctaTexto.length > AD_LIMITS.ctaTexto) {
+      warnings.push(`Botón supera ${AD_LIMITS.ctaTexto} caracteres`);
+    }
+    return warnings;
+  }, [draftCampaign]);
+
+  const simFocusedCampaign = useMemo(
+    () => campaigns.find((c) => c.id === simFocusedCampaignId) || null,
+    [campaigns, simFocusedCampaignId]
+  );
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
@@ -380,51 +431,44 @@ export const AdminPublicidadView: React.FC = () => {
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <p className="text-xs font-semibold text-slate-500">
-            Super Admin · Monetización y Experiencia de Usuario
+            Super Admin · Editor Visual y Gestión Publicitaria
           </p>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1E2B45] tracking-tight mt-0.5">
-            Administrador de Publicidad y Patrocinios
+            Administrador de Publicidad
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Control de banners cerrables, límites de frecuencia por sesión, diferenciación Gratuito/Premium y patrocinadores oficiales permanentes.
+            Crea banners oficiales con plantilla deportiva uniforme, control automático de contraste, galería real y vista previa multidispositivo.
           </p>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap shrink-0">
           <button
             type="button"
-            onClick={() => {
-              const created = buildEmptyCampaign('banner_comercial');
-              setEditingCampaign(created);
-              setEditingRulePlan('gratuito');
-            }}
+            onClick={() => openEditorWithCampaign(createBlankCampaign('banner_comercial'), 1)}
             className="px-4 py-2.5 rounded-xl bg-[#ACD638] hover:bg-[#9ec82f] text-[#16223B] text-xs font-extrabold flex items-center gap-1.5 shadow-xs transition whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>Nuevo Banner Comercial</span>
+            <span>Crear Banner Oficial</span>
           </button>
           <button
             type="button"
-            onClick={() => {
-              const created = buildEmptyCampaign('patrocinador_permanente');
-              setEditingCampaign(created);
-              setEditingRulePlan('gratuito');
-            }}
+            onClick={() => openEditorWithCampaign(createBlankCampaign('patrocinador_permanente'), 1)}
             className="px-4 py-2.5 rounded-xl bg-[#273758] hover:bg-[#1b2843] text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Sparkles className="w-4 h-4 text-[#ACD638]" />
-            <span>Nuevo Patrocinador</span>
+            <span>Nuevo Logotipo Patrocinador</span>
           </button>
         </div>
       </div>
 
-      {/* Navigation Tabs */}
+      {/* Top Sub-Tabs */}
       <div className="bg-white rounded-2xl p-1.5 border border-slate-200/80 shadow-xs flex flex-wrap gap-1">
         {[
-          { id: 'dashboard', label: 'Dashboard Publicitario', icon: BarChart3 },
-          { id: 'campanas', label: 'Campañas y Frecuencia', icon: Sliders },
-          { id: 'preview', label: 'Vista Previa Interactiva', icon: Eye },
-          { id: 'patrocinadores', label: 'Patrocinadores Permanentes', icon: Shield },
+          { id: 'campanas', label: 'Galería y Campañas', icon: LayoutGrid },
+          { id: 'editor', label: 'Editor Visual de Banners', icon: Palette },
+          { id: 'preview', label: 'Vista Previa App Full', icon: Eye },
+          { id: 'dashboard', label: 'Estadísticas Publicitarias', icon: BarChart3 },
+          { id: 'informes', label: 'Informes Publicitarios', icon: FileText },
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -446,37 +490,31 @@ export const AdminPublicidadView: React.FC = () => {
         })}
       </div>
 
-      {/* ==================== TAB 1: DASHBOARD PUBLICITARIO ==================== */}
-      {activeTab === 'dashboard' && (
-        <div className="space-y-6">
-          {/* Filters */}
-          <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs font-bold text-[#1E2B45]">
-              <Filter className="w-4 h-4 text-[#273758]" />
-              <span>Filtros de rendimiento publicitario</span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl">
-                {[
-                  { id: 'global', label: 'Global' },
-                  { id: 'gratuito', label: 'Usuarios Gratuitos' },
-                  { id: 'premium', label: 'Usuarios Premium' },
-                ].map((opt) => (
+      {/* ==================== TAB 1: GALERÍA Y CAMPAÑAS ==================== */}
+      {activeTab === 'campanas' && (
+        <div className="space-y-5">
+          {/* Filters & View Mode Bar */}
+          <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto no-scrollbar">
+              {(['all', 'Activa', 'Programada', 'Borrador', 'Pausada', 'Archivada'] as const).map(
+                (st) => (
                   <button
-                    key={opt.id}
+                    key={st}
                     type="button"
-                    onClick={() => setPlanFilter(opt.id as 'global' | 'gratuito' | 'premium')}
+                    onClick={() => setStatusFilter(st)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
-                      planFilter === opt.id
+                      statusFilter === st
                         ? 'bg-white text-[#1E2B45] shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    {opt.label}
+                    {st === 'all' ? 'Todas' : st}
                   </button>
-                ))}
-              </div>
+                )
+              )}
+            </div>
 
+            <div className="flex items-center gap-2 flex-wrap">
               <select
                 value={typeFilter}
                 onChange={(e) => setTypeFilter(e.target.value as 'all' | AdCampaignType)}
@@ -484,14 +522,1602 @@ export const AdminPublicidadView: React.FC = () => {
               >
                 <option value="all">Todos los formatos</option>
                 <option value="banner_comercial">Banners comerciales</option>
-                <option value="patrocinador_permanente">Patrocinadores permanentes</option>
+                <option value="patrocinador_permanente">Logotipos patrocinadores</option>
               </select>
 
+              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setGalleryMode('galeria')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                    galleryMode === 'galeria' ? 'bg-white text-[#1E2B45] shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  <span>Miniaturas</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGalleryMode('tabla')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                    galleryMode === 'tabla' ? 'bg-white text-[#1E2B45] shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  <List className="w-3.5 h-3.5" />
+                  <span>Lista</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {filteredCampaigns.length === 0 ? (
+            <div className="bg-white rounded-2xl p-10 border border-slate-200 text-center space-y-3">
+              <p className="text-sm font-extrabold text-[#1E2B45]">
+                No hay campañas en este filtro
+              </p>
+              <p className="text-xs text-slate-500">
+                Crea una nueva campaña desde el editor visual o ajusta el estado seleccionado.
+              </p>
+              <button
+                type="button"
+                onClick={() => openEditorWithCampaign(createBlankCampaign('banner_comercial'), 1)}
+                className="px-4 py-2 rounded-xl bg-[#ACD638] text-[#16223B] text-xs font-extrabold cursor-pointer"
+              >
+                Crear primera campaña
+              </button>
+            </div>
+          ) : galleryMode === 'galeria' ? (
+            /* REAL MINIATURE GALLERY */
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {filteredCampaigns.map((camp) => {
+                const ctr = computeCtrPct(camp.stats.impresiones, camp.stats.clics);
+                const dismissRate = computeDismissRatePct(
+                  camp.stats.impresiones,
+                  camp.stats.cierres
+                );
+                return (
+                  <div
+                    key={camp.id}
+                    className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-xs flex flex-col justify-between gap-4"
+                  >
+                    <div className="space-y-3">
+                      {/* Header Metadata */}
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-[11px] text-slate-500 flex-wrap">
+                            <span
+                              className={`font-extrabold ${
+                                camp.estado === 'Activa'
+                                  ? 'text-emerald-700'
+                                  : camp.estado === 'Programada'
+                                    ? 'text-blue-700'
+                                    : camp.estado === 'Pausada'
+                                      ? 'text-amber-700'
+                                      : 'text-slate-500'
+                              }`}
+                            >
+                              {camp.estado}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>{camp.categoriaComercial}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>Prioridad {camp.prioridad}</span>
+                          </div>
+                          <h3 className="text-sm font-extrabold text-[#1E2B45] truncate mt-0.5">
+                            {camp.nombre}
+                          </h3>
+                        </div>
+
+                        <span className="text-[11px] font-bold text-slate-500 tabular-nums shrink-0">
+                          {camp.fechaInicio}
+                          {camp.fechaFin ? ` → ${camp.fechaFin}` : ''}
+                        </span>
+                      </div>
+
+                      {/* Real Official Miniature Preview */}
+                      <OfficialAdBannerCard
+                        campaign={camp}
+                        miniature
+                        interactive={false}
+                      />
+
+                      {/* Distribution & Stats Summary */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 pt-1">
+                        <span className="truncate">
+                          Ubicaciones:{' '}
+                          <strong className="text-[#1E2B45]">
+                            {camp.ubicaciones
+                              .map((u) => AD_PLACEMENTS.find((p) => p.id === u)?.shortLabel || u)
+                              .join(', ')}
+                          </strong>
+                        </span>
+                        <span className="tabular-nums shrink-0">
+                          {camp.stats.impresiones.toLocaleString('en-US')} imp ·{' '}
+                          <strong className="text-[#5E8210]">{ctr.toFixed(1)}% CTR</strong> ·{' '}
+                          <strong className={dismissRate >= 20 ? 'text-rose-600' : 'text-[#1E2B45]'}>
+                            {dismissRate.toFixed(1)}% cierre
+                          </strong>
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Actions Footer */}
+                    <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => openEditorWithCampaign(camp, 1)}
+                          className="px-3 py-1.5 rounded-xl bg-[#273758] hover:bg-[#1b2843] text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>Editar</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleVisualizeCampaign(camp)}
+                          className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#1E2B45] text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Visualizar</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDuplicateCampaign(camp)}
+                          className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                          title="Duplicar campaña"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Duplicar</span>
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        {camp.estado !== 'Activa' ? (
+                          <button
+                            type="button"
+                            onClick={() => handleSetCampaignStatus(camp.id, 'Activa')}
+                            className="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Play className="w-3 h-3" />
+                            <span>Activar</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleSetCampaignStatus(camp.id, 'Pausada')}
+                            className="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Pause className="w-3 h-3" />
+                            <span>Pausar</span>
+                          </button>
+                        )}
+                        {camp.estado !== 'Archivada' && (
+                          <button
+                            type="button"
+                            onClick={() => handleSetCampaignStatus(camp.id, 'Archivada')}
+                            className="p-1.5 rounded-xl border border-slate-200 text-slate-500 hover:bg-slate-50 cursor-pointer"
+                            title="Archivar campaña"
+                          >
+                            <Archive className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCampaign(camp.id)}
+                          className="p-1.5 rounded-xl border border-slate-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          title="Eliminar campaña"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            /* DETAILED TABLE VIEW */
+            <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-[11px] font-bold text-slate-400">
+                    <th className="py-2.5 pr-3">Campaña</th>
+                    <th className="py-2.5 px-2">Etiqueta</th>
+                    <th className="py-2.5 px-2">Estado</th>
+                    <th className="py-2.5 px-2">Vigencia</th>
+                    <th className="py-2.5 px-2 text-right">Imp.</th>
+                    <th className="py-2.5 px-2 text-right">CTR</th>
+                    <th className="py-2.5 pl-2 text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredCampaigns.map((camp) => (
+                    <tr key={camp.id} className="hover:bg-slate-50/70">
+                      <td className="py-3 pr-3">
+                        <span className="font-bold text-[#1E2B45] block">{camp.nombre}</span>
+                        <span className="text-[11px] text-slate-500">{camp.anunciante}</span>
+                      </td>
+                      <td className="py-3 px-2 text-slate-600">{camp.etiquetaPublicitaria}</td>
+                      <td className="py-3 px-2 font-bold text-[#273758]">{camp.estado}</td>
+                      <td className="py-3 px-2 text-slate-500 tabular-nums">
+                        {camp.fechaInicio}
+                        {camp.fechaFin ? ` / ${camp.fechaFin}` : ''}
+                      </td>
+                      <td className="py-3 px-2 text-right tabular-nums font-semibold">
+                        {camp.stats.impresiones.toLocaleString('en-US')}
+                      </td>
+                      <td className="py-3 px-2 text-right tabular-nums font-bold text-[#5E8210]">
+                        {computeCtrPct(camp.stats.impresiones, camp.stats.clics).toFixed(1)}%
+                      </td>
+                      <td className="py-3 pl-2 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditorWithCampaign(camp, 1)}
+                            className="px-2.5 py-1 rounded-lg bg-[#273758] text-white font-bold cursor-pointer"
+                          >
+                            Editar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleVisualizeCampaign(camp)}
+                            className="px-2.5 py-1 rounded-lg bg-slate-100 text-[#1E2B45] font-bold cursor-pointer"
+                          >
+                            Ver
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ==================== TAB 2: EDITOR VISUAL INTUITIVO ==================== */}
+      {activeTab === 'editor' && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          {/* LEFT COLUMN: STEP-BY-STEP VISUAL FORM */}
+          <div className="xl:col-span-6 bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-5">
+            {/* Step Progress Navigation */}
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 flex-wrap">
+              <div>
+                <h2 className="text-base font-extrabold text-[#1E2B45]">
+                  Editor Visual de Plantilla Oficial
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Configura sin diseño gráfico ni código; todos los cambios actualizan la vista previa al instante.
+                </p>
+              </div>
+              <select
+                value={draftCampaign.id}
+                onChange={(e) => {
+                  const found = campaigns.find((c) => c.id === e.target.value);
+                  if (found) setDraftCampaign(JSON.parse(JSON.stringify(found)));
+                }}
+                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-[#1E2B45] max-w-[220px]"
+              >
+                {campaigns.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    Editando: {c.nombre}
+                  </option>
+                ))}
+                {!campaigns.some((c) => c.id === draftCampaign.id) && (
+                  <option value={draftCampaign.id}>Nueva: {draftCampaign.nombre}</option>
+                )}
+              </select>
+            </div>
+
+            {/* 5 Steps Segmented Selector */}
+            <div className="grid grid-cols-5 gap-1 p-1 bg-slate-100 rounded-xl">
+              {[
+                { step: 1 as EditorStep, label: '1. Marca' },
+                { step: 2 as EditorStep, label: '2. Fotos' },
+                { step: 3 as EditorStep, label: '3. Textos' },
+                { step: 4 as EditorStep, label: '4. Color' },
+                { step: 5 as EditorStep, label: '5. Envío' },
+              ].map((s) => (
+                <button
+                  key={s.step}
+                  type="button"
+                  onClick={() => setEditorStep(s.step)}
+                  className={`py-2 px-1.5 rounded-lg text-[11px] font-extrabold transition truncate cursor-pointer ${
+                    editorStep === s.step
+                      ? 'bg-[#273758] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {s.label}
+                </button>
+              ))}
+            </div>
+
+            {/* STEP 1: IDENTIFICACIÓN COMERCIAL */}
+            {editorStep === 1 && (
+              <div className="space-y-4 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">
+                      Formato publicitario
+                    </label>
+                    <select
+                      value={draftCampaign.tipo}
+                      onChange={(e) => {
+                        const tipo = e.target.value as AdCampaignType;
+                        setDraftCampaign((prev) => ({
+                          ...prev,
+                          tipo,
+                          permitirCerrar: tipo === 'banner_comercial',
+                          etiquetaPublicitaria:
+                            tipo === 'patrocinador_permanente'
+                              ? 'Patrocinador oficial'
+                              : prev.etiquetaPublicitaria,
+                        }));
+                      }}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-[#1E2B45]"
+                    >
+                      <option value="banner_comercial">Banner comercial oficial (con X)</option>
+                      <option value="patrocinador_permanente">
+                        Logotipo pequeño de patrocinador oficial
+                      </option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">
+                      Nombre interno de campaña
+                    </label>
+                    <input
+                      type="text"
+                      value={draftCampaign.nombre}
+                      onChange={(e) =>
+                        setDraftCampaign({ ...draftCampaign, nombre: e.target.value })
+                      }
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-semibold text-[#1E2B45]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-bold text-slate-700">Nombre comercial / Anunciante</label>
+                    <span
+                      className={`text-[11px] font-bold tabular-nums ${
+                        draftCampaign.anunciante.length > AD_LIMITS.anunciante
+                          ? 'text-amber-600'
+                          : 'text-slate-400'
+                      }`}
+                    >
+                      {draftCampaign.anunciante.length} / {AD_LIMITS.anunciante}
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    value={draftCampaign.anunciante}
+                    onChange={(e) =>
+                      setDraftCampaign({ ...draftCampaign, anunciante: e.target.value })
+                    }
+                    placeholder="ej. Pro Shop Tenis Club Panamá"
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-semibold text-[#1E2B45]"
+                  />
+                  {draftCampaign.anunciante.length > AD_LIMITS.anunciante && (
+                    <p className="text-[11px] text-amber-700 mt-1">
+                      Supera los {AD_LIMITS.anunciante} caracteres recomendados; podría recortarse en pantallas pequeñas.
+                    </p>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">Categoría comercial</label>
+                    <select
+                      value={draftCampaign.categoriaComercial}
+                      onChange={(e) =>
+                        setDraftCampaign({ ...draftCampaign, categoriaComercial: e.target.value })
+                      }
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-semibold text-[#1E2B45]"
+                    >
+                      {AD_CATEGORIAS_COMERCIALES.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">
+                      Etiqueta publicitaria
+                    </label>
+                    <select
+                      value={draftCampaign.etiquetaPublicitaria}
+                      onChange={(e) =>
+                        setDraftCampaign({
+                          ...draftCampaign,
+                          etiquetaPublicitaria: e.target.value as AdEtiqueta,
+                        })
+                      }
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-[#1E2B45]"
+                    >
+                      {AD_ETIQUETAS.map((et) => (
+                        <option key={et} value={et}>
+                          {et}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Optional Logo Upload */}
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {draftCampaign.logoUrl ? (
+                      <img
+                        src={draftCampaign.logoUrl}
+                        alt="Logo anunciante"
+                        className="w-10 h-10 rounded-xl object-contain bg-white border border-slate-200 p-1 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
+                        <ImageIcon className="w-4 h-4" />
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <span className="font-bold text-[#1E2B45] block">Logotipo opcional</span>
+                      <span className="text-[11px] text-slate-500 block truncate">
+                        JPG, PNG o WEBP (optimizado automáticamente para PWA)
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <input
+                      ref={logoInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleUploadLogo}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={isProcessingImage}
+                      onClick={() => logoInputRef.current?.click()}
+                      className="px-3 py-1.5 rounded-xl bg-[#273758] text-white font-bold cursor-pointer"
+                    >
+                      {draftCampaign.logoUrl ? 'Sustituir' : 'Subir logo'}
+                    </button>
+                    {draftCampaign.logoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setDraftCampaign({ ...draftCampaign, logoUrl: undefined })}
+                        className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-rose-600 font-bold cursor-pointer"
+                      >
+                        Quitar
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 2: CONFIGURACIÓN DE IMÁGENES, RECORTE Y BIBLIOTECA */}
+            {editorStep === 2 && (
+              <div className="space-y-4 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-extrabold text-[#1E2B45]">
+                      Fotografía comercial e integración artística
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Acepta JPG, PNG y WEBP. Se comprime automáticamente a WebP ligero y se fusiona con degradado oscuro.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      ref={photoInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleUploadCommercialPhoto}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={isProcessingImage}
+                      onClick={() => photoInputRef.current?.click()}
+                      className="px-3 py-2 rounded-xl bg-[#ACD638] hover:bg-[#9ec82f] text-[#16223B] font-extrabold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{draftCampaign.imagenUrl ? 'Sustituir foto' : 'Cargar foto'}</span>
+                    </button>
+                    {draftCampaign.imagenUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setDraftCampaign({ ...draftCampaign, imagenUrl: undefined })}
+                        className="px-3 py-2 rounded-xl border border-slate-200 text-rose-600 font-bold cursor-pointer"
+                      >
+                        Eliminar
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Framing & Crop Controls */}
+                {draftCampaign.imagenUrl && (
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-3">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="font-extrabold text-[#1E2B45] flex items-center gap-1.5">
+                        <Crop className="w-3.5 h-3.5 text-[#273758]" />
+                        <span>Encuadre, recorte y acercamiento</span>
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {(['16:9', '4:3', '1:1'] as const).map((ratio) => (
+                          <button
+                            key={ratio}
+                            type="button"
+                            onClick={() =>
+                              setDraftCampaign({
+                                ...draftCampaign,
+                                encuadreFoto: { ...draftCampaign.encuadreFoto, aspecto: ratio },
+                              })
+                            }
+                            className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                              draftCampaign.encuadreFoto.aspecto === ratio
+                                ? 'bg-[#273758] text-white'
+                                : 'bg-white border border-slate-200 text-slate-600'
+                            }`}
+                          >
+                            {ratio}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Visual Crop Window */}
+                    <div className="flex flex-col sm:flex-row gap-4 items-center">
+                      <div
+                        className={`relative overflow-hidden rounded-xl border border-slate-300 bg-slate-900 shrink-0 w-full sm:w-44 ${
+                          draftCampaign.encuadreFoto.aspecto === '1:1'
+                            ? 'aspect-square'
+                            : draftCampaign.encuadreFoto.aspecto === '4:3'
+                              ? 'aspect-[4/3]'
+                              : 'aspect-video'
+                        }`}
+                      >
+                        <img
+                          src={draftCampaign.imagenUrl}
+                          alt="Vista previa recorte"
+                          className="w-full h-full object-cover"
+                          style={{
+                            objectPosition: `${draftCampaign.encuadreFoto.posX}% ${draftCampaign.encuadreFoto.posY}%`,
+                            transform: `scale(${draftCampaign.encuadreFoto.zoom})`,
+                          }}
+                        />
+                      </div>
+
+                      <div className="flex-1 w-full space-y-2.5">
+                        <div>
+                          <div className="flex justify-between text-[11px] text-slate-600 mb-0.5">
+                            <span>Posición horizontal</span>
+                            <span className="tabular-nums font-bold">
+                              {draftCampaign.encuadreFoto.posX}%
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            value={draftCampaign.encuadreFoto.posX}
+                            onChange={(e) =>
+                              setDraftCampaign({
+                                ...draftCampaign,
+                                encuadreFoto: {
+                                  ...draftCampaign.encuadreFoto,
+                                  posX: Number(e.target.value),
+                                },
+                              })
+                            }
+                            className="w-full accent-[#273758]"
+                          />
+                        </div>
+
+                        <div>
+                          <div className="flex justify-between text-[11px] text-slate-600 mb-0.5">
+                            <span>Posición vertical</span>
+                            <span className="tabular-nums font-bold">
+                              {draftCampaign.encuadreFoto.posY}%
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            value={draftCampaign.encuadreFoto.posY}
+                            onChange={(e) =>
+                              setDraftCampaign({
+                                ...draftCampaign,
+                                encuadreFoto: {
+                                  ...draftCampaign.encuadreFoto,
+                                  posY: Number(e.target.value),
+                                },
+                              })
+                            }
+                            className="w-full accent-[#273758]"
+                          />
+                        </div>
+
+                        <div>
+                          <div className="flex justify-between text-[11px] text-slate-600 mb-0.5">
+                            <span>Acercamiento (Zoom)</span>
+                            <span className="tabular-nums font-bold">
+                              {draftCampaign.encuadreFoto.zoom.toFixed(2)}x
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={1}
+                            max={2.2}
+                            step={0.05}
+                            value={draftCampaign.encuadreFoto.zoom}
+                            onChange={(e) =>
+                              setDraftCampaign({
+                                ...draftCampaign,
+                                encuadreFoto: {
+                                  ...draftCampaign.encuadreFoto,
+                                  zoom: Number(e.target.value),
+                                },
+                              })
+                            }
+                            className="w-full accent-[#273758]"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] font-bold text-slate-600">Ubicación:</span>
+                        {(
+                          [
+                            { id: 'derecha', label: 'Derecha' },
+                            { id: 'izquierda', label: 'Izquierda' },
+                            { id: 'fondo_completo', label: 'Fondo integrado' },
+                          ] as const
+                        ).map((pos) => (
+                          <button
+                            key={pos.id}
+                            type="button"
+                            onClick={() =>
+                              setDraftCampaign({
+                                ...draftCampaign,
+                                encuadreFoto: {
+                                  ...draftCampaign.encuadreFoto,
+                                  ubicacionFoto: pos.id,
+                                },
+                              })
+                            }
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                              draftCampaign.encuadreFoto.ubicacionFoto === pos.id
+                                ? 'bg-[#273758] text-white'
+                                : 'bg-white border border-slate-200 text-slate-600'
+                            }`}
+                          >
+                            {pos.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={isProcessingImage}
+                        onClick={handleApplyCanvasCrop}
+                        className="px-3 py-1.5 rounded-xl bg-[#273758] text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        Aplicar recorte WebP
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Optional Background Image */}
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="font-bold text-[#1E2B45] block">
+                      Imagen de fondo opcional (textura sutil)
+                    </span>
+                    <span className="text-[11px] text-slate-500 block truncate">
+                      {draftCampaign.fondoImagenUrl
+                        ? 'Fondo decorativo activo con máscara de transparencia automática'
+                        : 'Sin textura de fondo adicional'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <input
+                      ref={bgInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={handleUploadBackgroundPhoto}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={isProcessingImage}
+                      onClick={() => bgInputRef.current?.click()}
+                      className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 font-bold text-[#1E2B45] cursor-pointer"
+                    >
+                      {draftCampaign.fondoImagenUrl ? 'Cambiar fondo' : 'Cargar fondo'}
+                    </button>
+                    {draftCampaign.fondoImagenUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraftCampaign({ ...draftCampaign, fondoImagenUrl: undefined })
+                        }
+                        className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-rose-600 font-bold cursor-pointer"
+                      >
+                        Quitar
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Reusable Image Library */}
+                <div className="space-y-2">
+                  <span className="font-extrabold text-[#1E2B45] block">
+                    Biblioteca de imágenes reutilizables ({mediaLibrary.length})
+                  </span>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-h-48 overflow-y-auto pr-1">
+                    {mediaLibrary.map((item) => {
+                      const isSelected = draftCampaign.imagenUrl === item.url;
+                      return (
+                        <div
+                          key={item.id}
+                          className={`group relative rounded-xl overflow-hidden border cursor-pointer transition ${
+                            isSelected
+                              ? 'border-[#ACD638] ring-2 ring-[#ACD638]'
+                              : 'border-slate-200 hover:border-slate-400'
+                          }`}
+                          onClick={() =>
+                            setDraftCampaign({
+                              ...draftCampaign,
+                              imagenUrl: item.url,
+                            })
+                          }
+                        >
+                          <img
+                            src={item.url}
+                            alt={item.nombre}
+                            className="w-full h-16 object-cover"
+                          />
+                          <div className="p-1.5 bg-white text-[10px] font-bold text-[#1E2B45] truncate">
+                            {item.nombre}
+                          </div>
+                          {item.origen === 'subida' && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setMediaLibrary(removeFromAdMediaLibrary(item.id));
+                              }}
+                              className="absolute top-1 right-1 p-1 rounded-md bg-black/65 text-white opacity-0 group-hover:opacity-100 transition cursor-pointer"
+                              title="Quitar de biblioteca"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 3: CONTENIDO PUBLICITARIO */}
+            {editorStep === 3 && (
+              <div className="space-y-4 text-xs">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-bold text-slate-700">Titular principal</label>
+                    <span
+                      className={`text-[11px] font-bold tabular-nums ${
+                        draftCampaign.titulo.length > AD_LIMITS.titulo
+                          ? 'text-amber-600'
+                          : 'text-slate-400'
+                      }`}
+                    >
+                      {draftCampaign.titulo.length} / {AD_LIMITS.titulo}
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    value={draftCampaign.titulo}
+                    onChange={(e) =>
+                      setDraftCampaign({ ...draftCampaign, titulo: e.target.value })
+                    }
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-semibold text-[#1E2B45]"
+                  />
+                  {draftCampaign.titulo.length > AD_LIMITS.titulo && (
+                    <p className="text-[11px] text-amber-700 mt-1">
+                      Excede los {AD_LIMITS.titulo} caracteres recomendados para lectura directa en móvil.
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-bold text-slate-700">Descripción comercial breve</label>
+                    <span
+                      className={`text-[11px] font-bold tabular-nums ${
+                        draftCampaign.descripcion.length > AD_LIMITS.descripcion
+                          ? 'text-amber-600'
+                          : 'text-slate-400'
+                      }`}
+                    >
+                      {draftCampaign.descripcion.length} / {AD_LIMITS.descripcion}
+                    </span>
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={draftCampaign.descripcion}
+                    onChange={(e) =>
+                      setDraftCampaign({ ...draftCampaign, descripcion: e.target.value })
+                    }
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-medium text-[#1E2B45]"
+                  />
+                  {draftCampaign.descripcion.length > AD_LIMITS.descripcion && (
+                    <p className="text-[11px] text-amber-700 mt-1">
+                      Excede los {AD_LIMITS.descripcion} caracteres recomendados; se aplicará recorte automático en 2 líneas.
+                    </p>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="font-bold text-slate-700">Texto del botón</label>
+                      <span
+                        className={`text-[11px] font-bold tabular-nums ${
+                          draftCampaign.ctaTexto.length > AD_LIMITS.ctaTexto
+                            ? 'text-amber-600'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {draftCampaign.ctaTexto.length} / {AD_LIMITS.ctaTexto}
+                      </span>
+                    </div>
+                    <input
+                      type="text"
+                      value={draftCampaign.ctaTexto}
+                      onChange={(e) =>
+                        setDraftCampaign({ ...draftCampaign, ctaTexto: e.target.value })
+                      }
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-[#1E2B45]"
+                    />
+                    {draftCampaign.ctaTexto.length > AD_LIMITS.ctaTexto && (
+                      <p className="text-[11px] text-amber-700 mt-1">
+                        Supera {AD_LIMITS.ctaTexto} caracteres; un botón compacto mejora la respuesta táctil.
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">URL de destino</label>
+                    <input
+                      type="text"
+                      value={draftCampaign.enlaceUrl}
+                      onChange={(e) =>
+                        setDraftCampaign({ ...draftCampaign, enlaceUrl: e.target.value })
+                      }
+                      placeholder="https://..."
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-medium text-[#1E2B45]"
+                    />
+                  </div>
+                </div>
+
+                {/* Mobile Legibility Validator */}
+                <div
+                  className={`p-3.5 rounded-xl border ${
+                    mobileLegibilityIssues.length === 0
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                      : 'bg-amber-50 border-amber-200 text-amber-900'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 font-extrabold">
+                    {mobileLegibilityIssues.length === 0 ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                    )}
+                    <span>
+                      {mobileLegibilityIssues.length === 0
+                        ? 'Validación móvil: textos optimizados y legibles en pantallas pequeñas.'
+                        : `Revisión recomendada en móvil: ${mobileLegibilityIssues.join(' · ')}.`}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 4: PERSONALIZACIÓN VISUAL CONTROLADA */}
+            {editorStep === 4 && (
+              <div className="space-y-4 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-extrabold text-[#1E2B45]">
+                      Paletas oficiales prediseñadas
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      La tipografía, proporciones y estructura oficial se mantienen protegidas automáticamente.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftCampaign({
+                        ...draftCampaign,
+                        estiloVisual: { ...DEFAULT_AD_STYLE },
+                        encuadreFoto: { ...draftCampaign.encuadreFoto, ubicacionFoto: 'derecha' },
+                      });
+                      showToast('Estilo predeterminado restablecido.', 'info');
+                    }}
+                    className="px-3 py-1.5 rounded-xl border border-slate-200 text-slate-700 font-bold hover:bg-slate-50 flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Restablecer estilo</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {AD_COLOR_PALETTES.map((pal) => {
+                    const selected = draftCampaign.estiloVisual.paletaId === pal.id;
+                    return (
+                      <button
+                        key={pal.id}
+                        type="button"
+                        onClick={() =>
+                          setDraftCampaign({
+                            ...draftCampaign,
+                            estiloVisual: {
+                              paletaId: pal.id,
+                              colorPrincipal: pal.colorPrincipal,
+                              colorSecundario: pal.colorSecundario,
+                              colorBoton: pal.colorBoton,
+                              colorBorde: pal.colorBorde,
+                              intensidadDegradado: pal.intensidadDegradado,
+                            },
+                          })
+                        }
+                        className={`p-3 rounded-xl border text-left flex items-center justify-between gap-2 transition cursor-pointer ${
+                          selected
+                            ? 'border-[#273758] bg-slate-50 ring-1 ring-[#273758]'
+                            : 'border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span className="font-bold text-[#1E2B45]">{pal.nombre}</span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span
+                            className="w-4 h-4 rounded-full border border-black/15"
+                            style={{ backgroundColor: pal.colorPrincipal }}
+                          />
+                          <span
+                            className="w-4 h-4 rounded-full border border-black/15"
+                            style={{ backgroundColor: pal.colorSecundario }}
+                          />
+                          <span
+                            className="w-4 h-4 rounded-full border border-black/15"
+                            style={{ backgroundColor: pal.colorBoton }}
+                          />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Color Fine-Tuning */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+                  {[
+                    { key: 'colorPrincipal', label: 'Color principal' },
+                    { key: 'colorSecundario', label: 'Color secundario' },
+                    { key: 'colorBoton', label: 'Color del botón' },
+                    { key: 'colorBorde', label: 'Color del borde' },
+                  ].map((field) => (
+                    <div
+                      key={field.key}
+                      className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1"
+                    >
+                      <label className="text-[11px] font-bold text-slate-600 block">
+                        {field.label}
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="color"
+                          value={
+                            draftCampaign.estiloVisual[
+                              field.key as keyof typeof draftCampaign.estiloVisual
+                            ] as string
+                          }
+                          onChange={(e) =>
+                            setDraftCampaign({
+                              ...draftCampaign,
+                              estiloVisual: {
+                                ...draftCampaign.estiloVisual,
+                                paletaId: 'personalizada',
+                                [field.key]: e.target.value,
+                              },
+                            })
+                          }
+                          className="w-8 h-7 rounded cursor-pointer border-0 bg-transparent"
+                        />
+                        <span className="font-mono text-[10.5px] font-bold text-[#1E2B45]">
+                          {
+                            draftCampaign.estiloVisual[
+                              field.key as keyof typeof draftCampaign.estiloVisual
+                            ]
+                          }
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+                  <div className="flex justify-between text-[11px] font-bold text-slate-700">
+                    <span>Intensidad del degradado oscuro sobre fotografía</span>
+                    <span className="tabular-nums">
+                      {draftCampaign.estiloVisual.intensidadDegradado}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={45}
+                    max={95}
+                    value={draftCampaign.estiloVisual.intensidadDegradado}
+                    onChange={(e) =>
+                      setDraftCampaign({
+                        ...draftCampaign,
+                        estiloVisual: {
+                          ...draftCampaign.estiloVisual,
+                          intensidadDegradado: Number(e.target.value),
+                        },
+                      })
+                    }
+                    className="w-full accent-[#273758]"
+                  />
+                </div>
+
+                {/* Automatic WCAG Contrast Audit */}
+                <div
+                  className={`p-3.5 rounded-xl border text-[11px] space-y-1 ${
+                    contrastAudit.surfaceAdjusted
+                      ? 'bg-amber-50 border-amber-200 text-amber-900'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  }`}
+                >
+                  <div className="flex items-center justify-between font-extrabold">
+                    <span>Control automático de contraste y legibilidad (WCAG)</span>
+                    <span className="tabular-nums">
+                      Fondo {contrastAudit.contrastSurfaceRatio}:1 · Botón{' '}
+                      {contrastAudit.contrastButtonRatio}:1
+                    </span>
+                  </div>
+                  <p>
+                    {contrastAudit.surfaceAdjusted
+                      ? 'El color de fondo seleccionado era demasiado claro para texto blanco; se oscureció automáticamente en la plantilla para impedir baja legibilidad.'
+                      : 'Contraste validado automáticamente. El color de texto del botón se ajustó para lectura óptima.'}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 5: DISTRIBUCIÓN Y REGLA DEFINITIVA DEL BOTÓN X */}
+            {editorStep === 5 && (
+              <div className="space-y-4 text-xs">
+                <div>
+                  <label className="font-extrabold text-[#1E2B45] block mb-2">
+                    Ubicaciones publicitarias (App Full y Manager)
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-52 overflow-y-auto pr-1">
+                    {AD_PLACEMENTS.map((pl) => {
+                      const checked = draftCampaign.ubicaciones.includes(pl.id);
+                      return (
+                        <label
+                          key={pl.id}
+                          className={`flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer transition ${
+                            checked
+                              ? 'bg-[#ACD638]/15 border-[#ACD638] text-[#1E2B45]'
+                              : 'bg-slate-50 border-slate-200 text-slate-600'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => {
+                              const nextLocs = checked
+                                ? draftCampaign.ubicaciones.filter((u) => u !== pl.id)
+                                : [...draftCampaign.ubicaciones, pl.id];
+                              setDraftCampaign({ ...draftCampaign, ubicaciones: nextLocs });
+                              if (!checked) setEditorPreviewPlacement(pl.id);
+                            }}
+                            className="accent-[#273758]"
+                          />
+                          <span className="font-bold truncate">{pl.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="font-extrabold text-[#1E2B45] block mb-2">
+                    Perfiles destinatarios
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {AD_TARGET_AUDIENCES.map((aud) => {
+                      const checked = draftCampaign.perfilesDestinatarios.includes(aud);
+                      return (
+                        <button
+                          key={aud}
+                          type="button"
+                          onClick={() => {
+                            const nextAud = checked
+                              ? draftCampaign.perfilesDestinatarios.filter((x) => x !== aud)
+                              : [...draftCampaign.perfilesDestinatarios, aud];
+                            setDraftCampaign({
+                              ...draftCampaign,
+                              perfilesDestinatarios:
+                                nextAud.length > 0 ? nextAud : ['Todos los usuarios'],
+                            });
+                          }}
+                          className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer ${
+                            checked
+                              ? 'bg-[#273758] text-white border-[#273758]'
+                              : 'bg-slate-50 text-slate-600 border-slate-200'
+                          }`}
+                        >
+                          {checked && <Check className="w-3 h-3 inline mr-1" />}
+                          {aud}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">Fecha de inicio</label>
+                    <input
+                      type="date"
+                      value={draftCampaign.fechaInicio}
+                      onChange={(e) =>
+                        setDraftCampaign({ ...draftCampaign, fechaInicio: e.target.value })
+                      }
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-semibold text-[#1E2B45]"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">
+                      Fecha de vencimiento
+                    </label>
+                    <input
+                      type="date"
+                      value={draftCampaign.fechaFin || ''}
+                      onChange={(e) =>
+                        setDraftCampaign({
+                          ...draftCampaign,
+                          fechaFin: e.target.value || undefined,
+                        })
+                      }
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-semibold text-[#1E2B45]"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">Prioridad</label>
+                    <select
+                      value={draftCampaign.prioridad}
+                      onChange={(e) =>
+                        setDraftCampaign({
+                          ...draftCampaign,
+                          prioridad: e.target.value as 'Alta' | 'Media' | 'Baja',
+                        })
+                      }
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-[#1E2B45]"
+                    >
+                      <option value="Alta">Alta</option>
+                      <option value="Media">Media</option>
+                      <option value="Baja">Baja</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">Rotación</label>
+                    <select
+                      value={draftCampaign.rotacion}
+                      onChange={(e) =>
+                        setDraftCampaign({
+                          ...draftCampaign,
+                          rotacion: e.target.value as 'Secuencial' | 'Equitativa' | 'Por prioridad',
+                        })
+                      }
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-[#1E2B45]"
+                    >
+                      <option value="Por prioridad">Por prioridad</option>
+                      <option value="Equitativa">Equitativa</option>
+                      <option value="Secuencial">Secuencial</option>
+                    </select>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="font-bold text-slate-700 block mb-1">Estado de campaña</label>
+                    <select
+                      value={draftCampaign.estado}
+                      onChange={(e) =>
+                        setDraftCampaign({
+                          ...draftCampaign,
+                          estado: e.target.value as AdCampaignStatus,
+                        })
+                      }
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-[#1E2B45]"
+                    >
+                      <option value="Activa">Activa</option>
+                      <option value="Borrador">Borrador</option>
+                      <option value="Programada">Programada</option>
+                      <option value="Pausada">Pausada</option>
+                      <option value="Archivada">Archivada</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Locked Definitive Rule §9 */}
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2.5 text-[11px] text-slate-600">
+                  <Lock className="w-4 h-4 text-[#273758] shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="font-extrabold text-[#1E2B45]">
+                      Regla definitiva del botón X (aplicada automáticamente)
+                    </p>
+                    <p>
+                      {draftCampaign.tipo === 'banner_comercial'
+                        ? 'Todos los banners comerciales incluyen el botón X (≥ 44×44 px). Al pulsarlo se oculta solo en la visita actual a la pantalla (sin guardar en almacenamiento local ni intervalos de espera) y vuelve a aparecer al cambiar de pantalla y regresar o recargar la app, igual para jugadores gratuitos y Premium.'
+                        : 'Logotipo oficial compacto permanente de sección sin botón de cierre X.'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Step Navigation + Save Footer */}
+            <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={editorStep === 1}
+                  onClick={() => setEditorStep((s) => Math.max(1, s - 1) as EditorStep)}
+                  className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 disabled:opacity-40 cursor-pointer"
+                >
+                  Anterior
+                </button>
+                <button
+                  type="button"
+                  disabled={editorStep === 5}
+                  onClick={() => setEditorStep((s) => Math.min(5, s + 1) as EditorStep)}
+                  className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-[#1E2B45] disabled:opacity-40 cursor-pointer"
+                >
+                  Siguiente
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => handleSaveDraftWithStatus('Borrador')}
+                  className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#1E2B45] text-xs font-bold cursor-pointer"
+                >
+                  Guardar borrador
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSaveDraftWithStatus('Programada')}
+                  className="px-3.5 py-2 rounded-xl bg-[#273758] hover:bg-[#1b2843] text-white text-xs font-bold cursor-pointer"
+                >
+                  Programar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSaveDraftWithStatus('Activa')}
+                  className="px-4 py-2 rounded-xl bg-[#ACD638] hover:bg-[#9ec82f] text-[#16223B] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Publicar / Activar</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* RIGHT COLUMN: PERMANENT REAL-TIME PREVIEW */}
+          <div className="xl:col-span-6 xl:sticky xl:top-4 bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="text-sm font-extrabold text-[#1E2B45]">
+                  Vista Previa Permanente en Tiempo Real
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Integración directa en pantalla real de App Full y Manager (vista local demostrativa)
+                </p>
+              </div>
+
+              {/* Device Mode Switcher */}
+              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl self-start">
+                {[
+                  { id: 'desktop', label: 'Escritorio', icon: Monitor },
+                  { id: 'tablet', label: 'Tablet', icon: Tablet },
+                  { id: 'mobile', label: 'Móvil', icon: Smartphone },
+                ].map((dev) => {
+                  const Icon = dev.icon;
+                  return (
+                    <button
+                      key={dev.id}
+                      type="button"
+                      onClick={() => setEditorPreviewDevice(dev.id as 'desktop' | 'tablet' | 'mobile')}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                        editorPreviewDevice === dev.id
+                          ? 'bg-white text-[#1E2B45] shadow-xs'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      <span>{dev.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Screen Selector & X-Behavior Test Controls */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <select
+                value={editorPreviewPlacement}
+                onChange={(e) => setEditorPreviewPlacement(e.target.value as AdPlacementId)}
+                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-[#1E2B45]"
+              >
+                {AD_PLACEMENTS.map((pl) => (
+                  <option key={pl.id} value={pl.id}>
+                    {pl.label}
+                  </option>
+                ))}
+              </select>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setEditorReloadSeq((s) => s + 1)}
+                  className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#1E2B45] text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>Simular recarga / reaparición</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowJsonSchema((v) => !v)}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 text-slate-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <Code2 className="w-3.5 h-3.5" />
+                  <span>{showJsonSchema ? 'Ocultar JSON' : 'JSON PWA'}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Live App Full Frame with forced draft campaign */}
+            <AppFullPreviewFrame
+              placementId={editorPreviewPlacement}
+              deviceMode={editorPreviewDevice}
+              reloadSeq={editorReloadSeq}
+              forcedCampaign={draftCampaign}
+              onActionToast={(msg) => showToast(msg, 'info')}
+              onCampaignClosed={() =>
+                showToast(
+                  'Banner cerrado solo para esta visita. Cambia de pantalla o recarga para verlo reaparecer.',
+                  'info'
+                )
+              }
+            />
+
+            {showJsonSchema && (
+              <div className="bg-[#121C30] text-slate-200 rounded-xl p-3.5 text-[11px] space-y-2">
+                <div className="flex items-center justify-between text-[#ACD638] font-bold">
+                  <span>Esquema estructurado listo para componente PWA de App Full</span>
+                  <span>Sin sincronización en vivo todavía</span>
+                </div>
+                <pre className="overflow-x-auto max-h-48 font-mono text-[10.5px] leading-relaxed">
+                  {JSON.stringify(buildAppFullBannerPayload(draftCampaign), null, 2)}
+                </pre>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ==================== TAB 3: VISTA PREVIA APP FULL ==================== */}
+      {activeTab === 'preview' && (
+        <div className="space-y-5">
+          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-[#1E2B45]">
+                  Simulador en Tiempo Real · Tennis Club App Full y Manager
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Comprueba cómo se integra la plantilla oficial en cada pantalla. Al pulsar la X el espacio se recupera al instante; al cambiar de pantalla y volver o recargar, el banner reaparece.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const current = simPlacement;
+                    const tempOther: AdPlacementId =
+                      current === 'app_inicio' ? 'app_canchas' : 'app_inicio';
+                    setSimPlacement(tempOther);
+                    window.setTimeout(() => {
+                      setSimPlacement(current);
+                      setSimLastClosedNotice('');
+                    }, 180);
+                    showToast('Cambio de pantalla y regreso simulados: el banner reaparece.', 'info');
+                  }}
+                  className="px-3 py-2 rounded-xl bg-[#273758] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>Cambiar pantalla y volver</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSimReloadSeq((s) => s + 1);
+                    setSimLastClosedNotice('');
+                    showToast('Recarga de aplicación simulada: el banner reaparece.', 'info');
+                  }}
+                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#1E2B45] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Simular recarga (#{simReloadSeq})</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-3 border-t border-slate-100 text-xs">
+              <div>
+                <label className="font-bold text-slate-600 block mb-1">Pantalla destino</label>
+                <select
+                  value={simPlacement}
+                  onChange={(e) => {
+                    setSimPlacement(e.target.value as AdPlacementId);
+                    setSimLastClosedNotice('');
+                  }}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-[#1E2B45]"
+                >
+                  {AD_PLACEMENTS.map((pl) => (
+                    <option key={pl.id} value={pl.id}>
+                      {pl.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-600 block mb-1">Dispositivo</label>
+                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl">
+                  {(
+                    [
+                      { id: 'desktop', label: 'PC', icon: Monitor },
+                      { id: 'tablet', label: 'Tablet', icon: Tablet },
+                      { id: 'mobile', label: 'Móvil', icon: Smartphone },
+                    ] as const
+                  ).map((d) => {
+                    const Icon = d.icon;
+                    return (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() => setSimDevice(d.id)}
+                        className={`flex-1 py-1.5 rounded-lg font-bold flex items-center justify-center gap-1 cursor-pointer ${
+                          simDevice === d.id
+                            ? 'bg-white text-[#1E2B45] shadow-xs'
+                            : 'text-slate-600'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                        <span>{d.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-600 block mb-1">Perfil usuario</label>
+                <select
+                  value={simAudience}
+                  onChange={(e) => setSimAudience(e.target.value as AdTargetAudience | 'all')}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-[#1E2B45]"
+                >
+                  <option value="all">Todos los perfiles</option>
+                  {AD_TARGET_AUDIENCES.filter((a) => a !== 'Todos los usuarios').map((aud) => (
+                    <option key={aud} value={aud}>
+                      {aud}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-600 block mb-1">Campaña en vista</label>
+                <select
+                  value={simFocusedCampaignId}
+                  onChange={(e) => {
+                    setSimFocusedCampaignId(e.target.value);
+                    setSimLastClosedNotice('');
+                  }}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-[#1E2B45]"
+                >
+                  <option value="AUTO">Selección automática por ubicación</option>
+                  {campaigns.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      Forzar: {c.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {simLastClosedNotice && (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold">
+                {simLastClosedNotice}
+              </div>
+            )}
+          </div>
+
+          <AppFullPreviewFrame
+            placementId={simPlacement}
+            audience={simAudience}
+            deviceMode={simDevice}
+            reloadSeq={simReloadSeq}
+            forcedCampaign={simFocusedCampaign}
+            onActionToast={(msg) => showToast(msg, 'info')}
+            onCampaignClosed={() =>
+              setSimLastClosedNotice(
+                'Banner ocultado únicamente durante esta visita a la pantalla. Cambia de pantalla y vuelve o simula recarga para verlo reaparecer.'
+              )
+            }
+          />
+
+          <p className="text-[11px] text-slate-500 text-center">
+            Vista previa local de demostración. Manager y Tennis Club App Full operan de forma independiente hasta conectar un backend compartido.
+          </p>
+        </div>
+      )}
+
+      {/* ==================== TAB 4: ESTADÍSTICAS PUBLICITARIAS ==================== */}
+      {activeTab === 'dashboard' && (
+        <div className="space-y-6">
+          <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs font-extrabold text-[#1E2B45]">
+              Registro comercial y métricas de exposición
+            </span>
+            <div className="flex items-center gap-2">
+              <select
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value as 'all' | AdCampaignType)}
+                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-[#1E2B45]"
+              >
+                <option value="all">Todos los formatos</option>
+                <option value="banner_comercial">Banners comerciales</option>
+                <option value="patrocinador_permanente">Patrocinadores oficiales</option>
+              </select>
               <button
                 type="button"
                 onClick={() => {
                   setCampaigns(resetAdPublicidadDemo());
-                  showToast('Estadísticas y campañas publicitarias DEMO restauradas.', 'info');
+                  showToast('Campañas y estadísticas demostrativas restauradas.', 'info');
                 }}
                 className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 flex items-center gap-1.5 cursor-pointer"
               >
@@ -501,50 +2127,49 @@ export const AdminPublicidadView: React.FC = () => {
             </div>
           </div>
 
-          {/* 6 KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
             <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs space-y-1">
               <div className="flex items-center justify-between text-[11px] font-bold text-slate-400">
-                <span>Impresiones reales</span>
+                <span>Impresiones</span>
                 <Eye className="w-3.5 h-3.5 text-[#273758]" />
               </div>
               <span className="text-2xl font-extrabold text-[#1E2B45] tabular-nums block">
-                {dashboardMetrics.impresiones.toLocaleString('en-US')}
+                {dashboardStats.impresiones.toLocaleString('en-US')}
               </span>
-              <span className="text-[11px] text-slate-500 block">Sin duplicación de recarga</span>
+              <span className="text-[11px] text-slate-500 block">Visitas reales registradas</span>
             </div>
 
             <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs space-y-1">
               <div className="flex items-center justify-between text-[11px] font-bold text-slate-400">
-                <span>Clics en anunciante</span>
+                <span>Clics</span>
                 <MousePointerClick className="w-3.5 h-3.5 text-emerald-600" />
               </div>
               <span className="text-2xl font-extrabold text-[#1E2B45] tabular-nums block">
-                {dashboardMetrics.clics.toLocaleString('en-US')}
+                {dashboardStats.clics.toLocaleString('en-US')}
               </span>
-              <span className="text-[11px] text-slate-500 block">Cierres excluidos del conteo</span>
+              <span className="text-[11px] text-slate-500 block">Cierres X excluidos</span>
             </div>
 
             <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs space-y-1">
               <div className="flex items-center justify-between text-[11px] font-bold text-slate-400">
-                <span>CTR acumulado</span>
+                <span>CTR</span>
                 <TrendingUp className="w-3.5 h-3.5 text-[#5E8210]" />
               </div>
               <span className="text-2xl font-extrabold text-[#5E8210] tabular-nums block">
-                {dashboardMetrics.ctr.toFixed(2)}%
+                {dashboardStats.ctr.toFixed(2)}%
               </span>
               <span className="text-[11px] text-slate-500 block">Clics / Impresiones</span>
             </div>
 
             <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs space-y-1">
               <div className="flex items-center justify-between text-[11px] font-bold text-slate-400">
-                <span>Cierres de banners</span>
+                <span>Cierres (X)</span>
                 <XCircle className="w-3.5 h-3.5 text-amber-600" />
               </div>
               <span className="text-2xl font-extrabold text-[#1E2B45] tabular-nums block">
-                {dashboardMetrics.cierres.toLocaleString('en-US')}
+                {dashboardStats.cierres.toLocaleString('en-US')}
               </span>
-              <span className="text-[11px] text-slate-500 block">Pulsaciones en botón X</span>
+              <span className="text-[11px] text-slate-500 block">Ocultamientos por visita</span>
             </div>
 
             <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs space-y-1">
@@ -552,76 +2177,59 @@ export const AdminPublicidadView: React.FC = () => {
                 <span>Tasa de cierre</span>
                 <AlertTriangle
                   className={`w-3.5 h-3.5 ${
-                    dashboardMetrics.tasaCierre >= 20 ? 'text-rose-600' : 'text-amber-600'
+                    dashboardStats.tasaCierre >= 20 ? 'text-rose-600' : 'text-amber-600'
                   }`}
                 />
               </div>
               <span
                 className={`text-2xl font-extrabold tabular-nums block ${
-                  dashboardMetrics.tasaCierre >= 20 ? 'text-rose-600' : 'text-[#1E2B45]'
+                  dashboardStats.tasaCierre >= 20 ? 'text-rose-600' : 'text-[#1E2B45]'
                 }`}
               >
-                {dashboardMetrics.tasaCierre.toFixed(2)}%
+                {dashboardStats.tasaCierre.toFixed(2)}%
               </span>
               <span className="text-[11px] text-slate-500 block">
-                {dashboardMetrics.tasaCierre >= 20
-                  ? 'Alerta de fricción (>=20%)'
-                  : 'Nivel saludable (<20%)'}
+                {dashboardStats.tasaCierre >= 20 ? 'Revisar creatividad' : 'Nivel saludable'}
               </span>
             </div>
 
             <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs space-y-1">
               <div className="flex items-center justify-between text-[11px] font-bold text-slate-400">
-                <span>Reapariciones visibles</span>
+                <span>Reapariciones</span>
                 <RefreshCw className="w-3.5 h-3.5 text-blue-600" />
               </div>
               <span className="text-2xl font-extrabold text-[#273758] tabular-nums block">
-                {dashboardMetrics.reapariciones.toLocaleString('en-US')}
+                {dashboardStats.reapariciones.toLocaleString('en-US')}
               </span>
-              <span className="text-[11px] text-slate-500 block">Tras cierre previo válido</span>
+              <span className="text-[11px] text-slate-500 block">Al volver o recargar</span>
             </div>
           </div>
 
-          {/* High Dismissal Rate Alert */}
-          {dashboardMetrics.highFrictionCampaigns.length > 0 && (
-            <div className="bg-amber-50/90 border border-amber-200 rounded-2xl p-4 space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-amber-900">
-                  <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
-                  <h2 className="text-xs sm:text-sm font-extrabold">
-                    Campañas con tasa de cierre elevada (posible fricción para el usuario)
-                  </h2>
-                </div>
-                <span className="text-[11px] font-semibold text-amber-800">
-                  Umbral de alerta: ≥ 20.0% de cierres sobre impresiones
-                </span>
+          {dashboardStats.highFriction.length > 0 && (
+            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 space-y-2.5">
+              <div className="flex items-center gap-2 text-amber-900 font-extrabold text-xs">
+                <AlertTriangle className="w-4 h-4 text-amber-700" />
+                <span>Campañas con tasa de cierre elevada (≥ 20%)</span>
               </div>
-
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {dashboardMetrics.highFrictionCampaigns.map((item) => (
+                {dashboardStats.highFriction.map((c) => (
                   <div
-                    key={item.campaign.id}
-                    className="bg-white rounded-xl p-3.5 border border-amber-200/80 flex items-center justify-between gap-3"
+                    key={c.id}
+                    className="bg-white rounded-xl p-3 border border-amber-200/80 flex items-center justify-between gap-2 text-xs"
                   >
                     <div className="min-w-0">
-                      <p className="text-xs font-extrabold text-[#1E2B45] truncate">
-                        {item.campaign.nombre}
-                      </p>
-                      <p className="text-[11px] text-slate-600 tabular-nums mt-0.5">
-                        Tasa de cierre:{' '}
-                        <strong className="text-rose-600">{item.tasaCierre.toFixed(1)}%</strong> ·{' '}
-                        {item.cierres} cierres en {item.impresiones} impresiones
-                      </p>
+                      <span className="font-bold text-[#1E2B45] block truncate">{c.nombre}</span>
+                      <span className="text-[11px] text-slate-500 tabular-nums">
+                        {computeDismissRatePct(c.stats.impresiones, c.stats.cierres).toFixed(1)}%
+                        de cierre ({c.stats.cierres} / {c.stats.impresiones})
+                      </span>
                     </div>
                     <button
                       type="button"
-                      onClick={() => {
-                        setEditingCampaign(JSON.parse(JSON.stringify(item.campaign)));
-                        setEditingRulePlan(planFilter === 'premium' ? 'premium' : 'gratuito');
-                      }}
-                      className="px-3 py-1.5 rounded-xl bg-[#273758] hover:bg-[#1b2843] text-white text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                      onClick={() => openEditorWithCampaign(c, 3)}
+                      className="px-3 py-1.5 rounded-xl bg-[#273758] text-white font-bold cursor-pointer shrink-0"
                     >
-                      Ajustar frecuencia
+                      Mejorar diseño
                     </button>
                   </div>
                 ))}
@@ -629,1320 +2237,70 @@ export const AdminPublicidadView: React.FC = () => {
             </div>
           )}
 
-          {/* Charts Grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Chart 1: Tasa de cierre vs CTR */}
-            <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div>
-                  <h3 className="text-sm font-extrabold text-[#1E2B45]">
-                    Tasa de Cierre vs CTR por Campaña
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    Comparación porcentual entre aceptación (CTR) y rechazo manual (X)
-                  </p>
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                {filteredForDashboard.map((camp) => {
-                  const s = planFilter === 'global' ? camp.stats : camp.statsPorPlan[planFilter];
-                  const ctr = computeCtrPct(s.impresiones, s.clics);
-                  const dismissRate = computeDismissRatePct(s.impresiones, s.cierres);
-                  const dismissBarWidth = Math.min(100, dismissRate * 2);
-                  const ctrBarWidth = Math.min(100, ctr * 8);
-
+          {/* Table */}
+          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-[11px] font-bold text-slate-400">
+                  <th className="py-2.5 pr-3">Campaña / Anunciante</th>
+                  <th className="py-2.5 px-2">Etiqueta</th>
+                  <th className="py-2.5 px-2 text-right">Impresiones</th>
+                  <th className="py-2.5 px-2 text-right">Clics</th>
+                  <th className="py-2.5 px-2 text-right">CTR</th>
+                  <th className="py-2.5 px-2 text-right">Cierres (X)</th>
+                  <th className="py-2.5 px-2 text-right">Tasa de cierre</th>
+                  <th className="py-2.5 pl-2 text-right">Reapariciones</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {dashboardStats.list.map((c) => {
+                  const ctr = computeCtrPct(c.stats.impresiones, c.stats.clics);
+                  const dr = computeDismissRatePct(c.stats.impresiones, c.stats.cierres);
                   return (
-                    <div key={camp.id} className="space-y-1.5">
-                      <div className="flex items-center justify-between text-xs gap-2">
-                        <span className="font-bold text-[#1E2B45] truncate">{camp.nombre}</span>
-                        <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
-                          {camp.tipo === 'patrocinador_permanente'
-                            ? 'Patrocinador permanente'
-                            : `${s.impresiones} imp.`}
+                    <tr key={c.id} className="hover:bg-slate-50/70">
+                      <td className="py-3 pr-3">
+                        <span className="font-bold text-[#1E2B45] block">{c.nombre}</span>
+                        <span className="text-[11px] text-slate-500">
+                          {c.anunciante} · {c.estado}
                         </span>
-                      </div>
-
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="w-16 text-[10px] font-semibold text-slate-500 shrink-0">
-                            CTR
-                          </span>
-                          <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
-                            <div
-                              className="h-full bg-[#ACD638] rounded-full"
-                              style={{ width: `${Math.max(ctr > 0 ? 4 : 0, ctrBarWidth)}%` }}
-                            />
-                          </div>
-                          <span className="w-12 text-right text-[11px] font-bold text-[#5E8210] tabular-nums">
-                            {ctr.toFixed(1)}%
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          <span className="w-16 text-[10px] font-semibold text-slate-500 shrink-0">
-                            Cierre (X)
-                          </span>
-                          <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
-                            <div
-                              className={`h-full rounded-full ${
-                                dismissRate >= 20 ? 'bg-rose-500' : 'bg-amber-400'
-                              }`}
-                              style={{
-                                width: `${Math.max(dismissRate > 0 ? 4 : 0, dismissBarWidth)}%`,
-                              }}
-                            />
-                          </div>
-                          <span
-                            className={`w-12 text-right text-[11px] font-bold tabular-nums ${
-                              dismissRate >= 20 ? 'text-rose-600' : 'text-slate-600'
-                            }`}
-                          >
-                            {dismissRate.toFixed(1)}%
-                          </span>
-                        </div>
-                      </div>
-                    </div>
+                      </td>
+                      <td className="py-3 px-2 text-slate-600">{c.etiquetaPublicitaria}</td>
+                      <td className="py-3 px-2 text-right tabular-nums font-semibold">
+                        {c.stats.impresiones.toLocaleString('en-US')}
+                      </td>
+                      <td className="py-3 px-2 text-right tabular-nums font-semibold text-emerald-700">
+                        {c.stats.clics.toLocaleString('en-US')}
+                      </td>
+                      <td className="py-3 px-2 text-right tabular-nums font-bold text-[#5E8210]">
+                        {ctr.toFixed(2)}%
+                      </td>
+                      <td className="py-3 px-2 text-right tabular-nums font-semibold">
+                        {c.stats.cierres.toLocaleString('en-US')}
+                      </td>
+                      <td
+                        className={`py-3 px-2 text-right tabular-nums font-bold ${
+                          dr >= 20 ? 'text-rose-600' : 'text-slate-700'
+                        }`}
+                      >
+                        {dr.toFixed(2)}%
+                      </td>
+                      <td className="py-3 pl-2 text-right tabular-nums font-bold text-[#273758]">
+                        {c.stats.reaparicionesVisibles.toLocaleString('en-US')}
+                      </td>
+                    </tr>
                   );
                 })}
-              </div>
-            </div>
-
-            {/* Chart 2: Gratuito vs Premium comparison & Reappearances */}
-            <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div>
-                  <h3 className="text-sm font-extrabold text-[#1E2B45]">
-                    Exposición Diferenciada: Gratuito vs Premium
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    Impacto de las reglas de frecuencia y cierres según nivel de suscripción
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {[
-                  {
-                    title: 'Usuarios Gratuitos',
-                    data: planComparison.gratuito,
-                    accent: 'bg-[#273758] text-white',
-                  },
-                  {
-                    title: 'Usuarios Premium',
-                    data: planComparison.premium,
-                    accent: 'bg-[#ACD638] text-[#16223B]',
-                  },
-                ].map((block) => (
-                  <div
-                    key={block.title}
-                    className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 space-y-3"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-extrabold text-[#1E2B45]">{block.title}</span>
-                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${block.accent}`}>
-                        CTR {block.data.ctr.toFixed(1)}%
-                      </span>
-                    </div>
-                    <div className="space-y-1.5 text-xs">
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Impresiones</span>
-                        <span className="font-bold text-[#1E2B45] tabular-nums">
-                          {block.data.impresiones.toLocaleString('en-US')}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Clics</span>
-                        <span className="font-bold text-emerald-700 tabular-nums">
-                          {block.data.clics.toLocaleString('en-US')}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Cierres (X)</span>
-                        <span className="font-bold text-amber-700 tabular-nums">
-                          {block.data.cierres.toLocaleString('en-US')}
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Tasa de cierre</span>
-                        <span
-                          className={`font-extrabold tabular-nums ${
-                            block.data.tasaCierre >= 20 ? 'text-rose-600' : 'text-[#1E2B45]'
-                          }`}
-                        >
-                          {block.data.tasaCierre.toFixed(1)}%
-                        </span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Reapariciones</span>
-                        <span className="font-bold text-[#273758] tabular-nums">
-                          {block.data.reapariciones.toLocaleString('en-US')}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-500 leading-relaxed">
-                Los cierres mediante el botón <strong>X (44×44 px)</strong> se contabilizan de forma independiente y nunca alteran los clics comerciales ni el CTR.
-              </div>
-            </div>
-          </div>
-
-          {/* Detailed Campaign Metrics Table */}
-          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
-            <h3 className="text-sm font-extrabold text-[#1E2B45]">
-              Desglose Completo de Estadísticas por Campaña
-            </h3>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 text-[11px] font-bold text-slate-400">
-                    <th className="py-2.5 pr-3">Campaña / Anunciante</th>
-                    <th className="py-2.5 px-2">Formato</th>
-                    <th className="py-2.5 px-2 text-right">Impresiones</th>
-                    <th className="py-2.5 px-2 text-right">Clics</th>
-                    <th className="py-2.5 px-2 text-right">CTR</th>
-                    <th className="py-2.5 px-2 text-right">Cierres (X)</th>
-                    <th className="py-2.5 px-2 text-right">Tasa de cierre</th>
-                    <th className="py-2.5 pl-2 text-right">Reapariciones</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredForDashboard.map((c) => {
-                    const s = planFilter === 'global' ? c.stats : c.statsPorPlan[planFilter];
-                    const ctr = computeCtrPct(s.impresiones, s.clics);
-                    const dismissRate = computeDismissRatePct(s.impresiones, s.cierres);
-                    return (
-                      <tr key={c.id} className="hover:bg-slate-50/70">
-                        <td className="py-3 pr-3">
-                          <span className="font-bold text-[#1E2B45] block">{c.nombre}</span>
-                          <span className="text-[11px] text-slate-500">
-                            {c.anunciante} · {c.estado}
-                          </span>
-                        </td>
-                        <td className="py-3 px-2 text-slate-600">
-                          {c.tipo === 'patrocinador_permanente'
-                            ? 'Patrocinador permanente'
-                            : 'Banner comercial'}
-                        </td>
-                        <td className="py-3 px-2 text-right font-semibold tabular-nums text-[#1E2B45]">
-                          {s.impresiones.toLocaleString('en-US')}
-                        </td>
-                        <td className="py-3 px-2 text-right font-semibold tabular-nums text-emerald-700">
-                          {s.clics.toLocaleString('en-US')}
-                        </td>
-                        <td className="py-3 px-2 text-right font-bold tabular-nums text-[#5E8210]">
-                          {ctr.toFixed(2)}%
-                        </td>
-                        <td className="py-3 px-2 text-right font-semibold tabular-nums text-slate-700">
-                          {s.cierres.toLocaleString('en-US')}
-                        </td>
-                        <td
-                          className={`py-3 px-2 text-right font-bold tabular-nums ${
-                            dismissRate >= 20 ? 'text-rose-600' : 'text-slate-700'
-                          }`}
-                        >
-                          {dismissRate.toFixed(2)}%
-                        </td>
-                        <td className="py-3 pl-2 text-right font-bold tabular-nums text-[#273758]">
-                          {s.reaparicionesVisibles.toLocaleString('en-US')}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+              </tbody>
+            </table>
           </div>
         </div>
       )}
 
-      {/* ==================== TAB 2: CAMPAÑAS Y REGLAS DE FRECUENCIA ==================== */}
-      {activeTab === 'campanas' && (
-        <div className="space-y-4">
-          <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 flex-wrap">
-              <select
-                value={typeFilter}
-                onChange={(e) => setTypeFilter(e.target.value as 'all' | AdCampaignType)}
-                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-[#1E2B45]"
-              >
-                <option value="all">Todos los formatos</option>
-                <option value="banner_comercial">Banners comerciales</option>
-                <option value="patrocinador_permanente">Patrocinadores permanentes</option>
-              </select>
-
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as 'all' | AdCampaignStatus)}
-                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-[#1E2B45]"
-              >
-                <option value="all">Todos los estados</option>
-                <option value="Activa">Activa</option>
-                <option value="Pausada">Pausada</option>
-                <option value="Borrador">Borrador</option>
-              </select>
-            </div>
-            <span className="text-xs text-slate-500 font-semibold">
-              {filteredCampaignList.length} campañas configuradas
-            </span>
-          </div>
-
-          <div className="space-y-3">
-            {filteredCampaignList.map((camp) => {
-              const dismissRate = computeDismissRatePct(camp.stats.impresiones, camp.stats.cierres);
-              const ctr = computeCtrPct(camp.stats.impresiones, camp.stats.clics);
-
-              return (
-                <div
-                  key={camp.id}
-                  className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4"
-                >
-                  <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
-                    <div className="space-y-1.5 min-w-0">
-                      <div className="flex items-center gap-2 text-xs text-slate-500 flex-wrap">
-                        <span
-                          className={`font-extrabold ${
-                            camp.estado === 'Activa'
-                              ? 'text-emerald-700'
-                              : camp.estado === 'Pausada'
-                                ? 'text-amber-700'
-                                : 'text-slate-500'
-                          }`}
-                        >
-                          {camp.estado}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-bold text-[#273758]">
-                          {camp.tipo === 'patrocinador_permanente'
-                            ? 'Patrocinador oficial permanente (sin X)'
-                            : camp.permitirCerrar
-                              ? 'Banner cerrable (X 44×44px)'
-                              : 'Banner sin cierre'}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span>{camp.anunciante}</span>
-                      </div>
-                      <h3 className="text-base font-extrabold text-[#1E2B45]">{camp.nombre}</h3>
-                      <p className="text-xs text-slate-600">
-                        {camp.titulo} — {camp.descripcion}
-                      </p>
-                      <p className="text-[11px] text-slate-500">
-                        Ubicaciones:{' '}
-                        {camp.ubicaciones
-                          .map((u) => AD_PLACEMENTS.find((p) => p.id === u)?.label || u)
-                          .join(', ')}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-2 flex-wrap shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingCampaign(JSON.parse(JSON.stringify(camp)));
-                          setEditingRulePlan('gratuito');
-                        }}
-                        className="px-3 py-2 rounded-xl bg-[#273758] hover:bg-[#1b2843] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        <span>Configurar reglas</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleToggleStatus(camp.id)}
-                        className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#1E2B45] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                      >
-                        {camp.estado === 'Activa' ? (
-                          <>
-                            <Pause className="w-3.5 h-3.5" />
-                            <span>Pausar</span>
-                          </>
-                        ) : (
-                          <>
-                            <Play className="w-3.5 h-3.5" />
-                            <span>Activar</span>
-                          </>
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleDuplicate(camp)}
-                        className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
-                        title="Duplicar campaña"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(camp.id)}
-                        className="p-2 rounded-xl border border-slate-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
-                        title="Eliminar campaña"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Rule Summary per Plan (Free vs Premium) */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-3 border-t border-slate-100">
-                    {(['gratuito', 'premium'] as AdUserPlan[]).map((plan) => {
-                      const r = camp.reglas[plan];
-                      return (
-                        <div
-                          key={plan}
-                          className="p-3 rounded-xl bg-slate-50 border border-slate-200/70 text-xs space-y-1"
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="font-extrabold text-[#1E2B45]">
-                              Plan {plan === 'gratuito' ? 'Gratuito' : 'Premium'}
-                            </span>
-                            <span
-                              className={`text-[11px] font-bold ${
-                                r.habilitadoParaPlan ? 'text-emerald-700' : 'text-slate-400'
-                              }`}
-                            >
-                              {r.habilitadoParaPlan ? 'Exposición activa' : 'Sin publicidad'}
-                            </span>
-                          </div>
-                          {r.habilitadoParaPlan && (
-                            <p className="text-[11px] text-slate-600 tabular-nums">
-                              {camp.tipo === 'patrocinador_permanente'
-                                ? 'Patrocinador permanente sin botón X'
-                                : `Máx. ${r.maxImpresionesSesion === 0 ? '∞' : r.maxImpresionesSesion}/sesión · Intervalo mín. ${r.intervaloMinimoSeg}s · ${
-                                    r.permanecerOcultoSesion
-                                      ? 'Oculto toda la sesión al cerrar'
-                                      : [
-                                          r.reaparecerAlRecargar && 'recarga',
-                                          r.reaparecerAlCambiarSeccion && 'cambio de sección',
-                                          r.reaparecerDespuesTiempo && `${r.tiempoReaparicionSeg}s`,
-                                        ]
-                                          .filter(Boolean)
-                                          .join(', ') || 'sin reaparición'
-                                  }`}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* Quick Inline Stats Footer */}
-                  <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-500 tabular-nums pt-1">
-                    <span>Impresiones: <strong className="text-[#1E2B45]">{camp.stats.impresiones}</strong></span>
-                    <span>Clics: <strong className="text-emerald-700">{camp.stats.clics}</strong></span>
-                    <span>CTR: <strong className="text-[#5E8210]">{ctr.toFixed(1)}%</strong></span>
-                    <span>Cierres (X): <strong className="text-[#1E2B45]">{camp.stats.cierres}</strong></span>
-                    <span>
-                      Tasa cierre:{' '}
-                      <strong className={dismissRate >= 20 ? 'text-rose-600' : 'text-[#1E2B45]'}>
-                        {dismissRate.toFixed(1)}%
-                      </strong>
-                    </span>
-                    <span>Reapariciones: <strong className="text-[#273758]">{camp.stats.reaparicionesVisibles}</strong></span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* ==================== TAB 3: VISTA PREVIA INTERACTIVA ==================== */}
-      {activeTab === 'preview' && (
-        <div className="space-y-6">
-          {/* Interactive Controls Bar */}
-          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div>
-                <h2 className="text-base font-extrabold text-[#1E2B45]">
-                  Simulador Interactivo de Cierre y Frecuencia (App Full y Manager)
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Prueba en vivo el botón X (44×44 px), la recuperación inmediata del espacio y la reaparición condicionada por recarga, sección, intervalo mínimo y tope por sesión.
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPreviewReloadSeq((s) => s + 1);
-                    showToast('Recarga de aplicación simulada (límites de frecuencia vigentes).', 'info');
-                  }}
-                  className="px-3 py-2 rounded-xl bg-[#273758] hover:bg-[#1b2843] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Simular recarga (#{previewReloadSeq})</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPreviewVirtualOffsetMs((v) => v + 30000);
-                    showToast('Reloj de prueba adelantado +30 segundos.', 'info');
-                  }}
-                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#1E2B45] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>+30 seg</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPreviewVirtualOffsetMs((v) => v + 120000);
-                    showToast('Reloj de prueba adelantado +2 minutos.', 'info');
-                  }}
-                  className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#1E2B45] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>+2 min</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetScopeExposures(PREVIEW_SCOPE_KEY);
-                    setPreviewVirtualOffsetMs(0);
-                    setPreviewReloadSeq(1);
-                    setPreviewTick((t) => t + 1);
-                    showToast('Sesión de prueba reiniciada desde cero.', 'info');
-                  }}
-                  className="px-3 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Reiniciar sesión</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-3 border-t border-slate-100">
-              <div>
-                <label className="text-[11px] font-bold text-slate-500 block mb-1">
-                  Entorno
-                </label>
-                <div className="flex gap-1 p-1 bg-slate-100 rounded-xl">
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchPreviewEnv('app_full')}
-                    className={`flex-1 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                      previewEnv === 'app_full'
-                        ? 'bg-white text-[#1E2B45] shadow-xs'
-                        : 'text-slate-600'
-                    }`}
-                  >
-                    App Full
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchPreviewEnv('manager')}
-                    className={`flex-1 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                      previewEnv === 'manager'
-                        ? 'bg-white text-[#1E2B45] shadow-xs'
-                        : 'text-slate-600'
-                    }`}
-                  >
-                    Manager
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-slate-500 block mb-1">
-                  Tipo de usuario
-                </label>
-                <div className="flex gap-1 p-1 bg-slate-100 rounded-xl">
-                  <button
-                    type="button"
-                    onClick={() => setPreviewPlan('gratuito')}
-                    className={`flex-1 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                      previewPlan === 'gratuito'
-                        ? 'bg-white text-[#1E2B45] shadow-xs'
-                        : 'text-slate-600'
-                    }`}
-                  >
-                    Gratuito
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewPlan('premium')}
-                    className={`flex-1 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                      previewPlan === 'premium'
-                        ? 'bg-[#ACD638] text-[#16223B] shadow-xs'
-                        : 'text-slate-600'
-                    }`}
-                  >
-                    Premium
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-slate-500 block mb-1">
-                  Sección (cambiar prueba reaparición)
-                </label>
-                <select
-                  value={previewPlacement}
-                  onChange={(e) => setPreviewPlacement(e.target.value as AdPlacementId)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-[#1E2B45]"
-                >
-                  {envPlacements.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-slate-500 block mb-1">
-                  Formato de pantalla
-                </label>
-                <div className="flex gap-1 p-1 bg-slate-100 rounded-xl">
-                  <button
-                    type="button"
-                    onClick={() => setPreviewDevice('desktop')}
-                    className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1 cursor-pointer ${
-                      previewDevice === 'desktop'
-                        ? 'bg-white text-[#1E2B45] shadow-xs'
-                        : 'text-slate-600'
-                    }`}
-                  >
-                    <Monitor className="w-3.5 h-3.5" />
-                    <span>Escritorio</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewDevice('mobile')}
-                    className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1 cursor-pointer ${
-                      previewDevice === 'mobile'
-                        ? 'bg-white text-[#1E2B45] shadow-xs'
-                        : 'text-slate-600'
-                    }`}
-                  >
-                    <Smartphone className="w-3.5 h-3.5" />
-                    <span>Móvil</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Preview Canvas + Diagnostics */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Simulated Viewport */}
-            <div className="lg:col-span-7 bg-slate-100/90 rounded-2xl p-4 sm:p-6 border border-slate-200 flex justify-center">
-              <div
-                className={`w-full transition-all duration-200 bg-[#F4F6F9] rounded-2xl border border-slate-300 shadow-sm overflow-hidden ${
-                  previewDevice === 'mobile' ? 'max-w-[390px]' : 'max-w-full'
-                }`}
-              >
-                {/* Simulated App Top Bar */}
-                <div className="bg-[#18243E] text-white px-4 py-3 flex items-center justify-between text-xs">
-                  <span className="font-extrabold tracking-wide">
-                    {previewEnv === 'app_full' ? 'TENIS CLUB · APP FULL' : 'TENIS CLUB · MANAGER'}
-                  </span>
-                  <span className="text-[#ACD638] font-bold">
-                    {previewPlan === 'premium' ? 'Plan Premium' : 'Plan Gratuito'}
-                  </span>
-                </div>
-
-                {/* Simulated Content Flow — Notice how closing the ad immediately reclaims space with ZERO gap */}
-                <div className="p-4 space-y-3">
-                  <div className="bg-white rounded-xl p-3.5 border border-slate-200">
-                    <p className="text-xs font-extrabold text-[#1E2B45]">
-                      {AD_PLACEMENTS.find((p) => p.id === previewPlacement)?.label}
-                    </p>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
-                      Al pulsar la X del banner superior, el bloque desaparece de inmediato y el módulo inferior ocupa su espacio sin dejar huecos vacíos.
-                    </p>
-                  </div>
-
-                  {/* LIVE AD SLOT UNDER TEST */}
-                  <AdBannerSlot
-                    placementId={previewPlacement}
-                    userPlan={previewPlan}
-                    scopeKey={PREVIEW_SCOPE_KEY}
-                    currentSection={previewPlacement}
-                    reloadSeq={previewReloadSeq}
-                    virtualTimeOffsetMs={previewVirtualOffsetMs}
-                    compact={previewDevice === 'mobile'}
-                    onActionToast={(msg) => showToast(msg, 'info')}
-                  />
-
-                  {/* Adjacent Content that shifts smoothly up when banner closes */}
-                  <div className="bg-white rounded-xl p-4 border border-slate-200 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-extrabold text-[#1E2B45]">
-                        Contenido operativo de la sección
-                      </span>
-                      <span className="text-[11px] font-bold text-[#5E8210]">Interactivo</span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 text-[11px]">
-                      <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
-                        <span className="text-slate-400 block">Cancha 1 · Dura</span>
-                        <span className="font-bold text-[#1E2B45]">Disponible · 18:00</span>
-                      </div>
-                      <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
-                        <span className="text-slate-400 block">Ranking Amateur</span>
-                        <span className="font-bold text-[#1E2B45]">1,540 pts Elo</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Live Diagnostics Panel */}
-            <div className="lg:col-span-5 bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <h3 className="text-sm font-extrabold text-[#1E2B45]">
-                  Diagnóstico de Reglas en Tiempo Real
-                </h3>
-                <span className="text-[11px] text-slate-500 tabular-nums">
-                  Reloj demo: +{Math.round(previewVirtualOffsetMs / 1000)}s
-                </span>
-              </div>
-
-              {previewDiagnostics.length === 0 ? (
-                <p className="text-xs text-slate-500 py-6 text-center">
-                  No hay campañas asignadas a esta ubicación actualmente.
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {previewDiagnostics.map(({ campaign, evaluation }) => (
-                    <div
-                      key={campaign.id}
-                      className="p-3.5 rounded-xl border border-slate-200/80 bg-slate-50/70 space-y-1.5 text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-extrabold text-[#1E2B45] truncate">
-                          {campaign.nombre}
-                        </span>
-                        <span
-                          className={`text-[11px] font-extrabold shrink-0 ${
-                            evaluation.visible ? 'text-emerald-700' : 'text-amber-700'
-                          }`}
-                        >
-                          {evaluation.visible ? 'Visible' : 'Oculto'}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-600">{evaluation.reason}</p>
-                      <div className="flex items-center justify-between text-[10.5px] text-slate-500 tabular-nums pt-1 border-t border-slate-200/60">
-                        <span>
-                          Impresiones en sesión:{' '}
-                          <strong>
-                            {evaluation.impresionesSesion} /{' '}
-                            {evaluation.rule.maxImpresionesSesion === 0
-                              ? '∞'
-                              : evaluation.rule.maxImpresionesSesion}
-                          </strong>
-                        </span>
-                        <span>
-                          Botón X:{' '}
-                          <strong>{evaluation.canClose ? 'Activo (44×44px)' : 'Sin cierre'}</strong>
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ==================== TAB 4: PATROCINADORES PERMANENTES ==================== */}
-      {activeTab === 'patrocinadores' && (
-        <div className="space-y-6">
-          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-base font-extrabold text-[#1E2B45]">
-                Patrocinadores Oficiales Permanentes (Sin Botón de Cierre)
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Logotipos compactos permanentes para secciones oficiales. Ocupan un espacio mínimo y no interfieren con la navegación ni muestran botón X.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                const created = buildEmptyCampaign('patrocinador_permanente');
-                setEditingCampaign(created);
-                setEditingRulePlan('gratuito');
-              }}
-              className="px-4 py-2 rounded-xl bg-[#273758] hover:bg-[#1b2843] text-white text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Agregar patrocinador</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {sponsorCampaigns.map((sp) => (
-              <div
-                key={sp.id}
-                className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center text-white text-xs font-extrabold shrink-0"
-                      style={{ backgroundColor: sp.marcaColor }}
-                    >
-                      {sp.marcaIniciales}
-                    </div>
-                    <div className="min-w-0">
-                      <span className="text-[11px] font-bold text-[#5E8210] block">
-                        Patrocinador oficial permanente · Sin botón X
-                      </span>
-                      <h3 className="text-sm font-extrabold text-[#1E2B45] truncate">
-                        {sp.anunciante}
-                      </h3>
-                      <p className="text-[11px] text-slate-500 truncate">
-                        {sp.ubicaciones
-                          .map((u) => AD_PLACEMENTS.find((p) => p.id === u)?.label || u)
-                          .join(' · ')}
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleToggleStatus(sp.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer shrink-0 ${
-                      sp.estado === 'Activa'
-                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                        : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    {sp.estado === 'Activa' ? 'Visible' : 'Pausado'}
-                  </button>
-                </div>
-
-                {/* Live Compact Strip Representation */}
-                <div className="space-y-1.5">
-                  <span className="text-[10.5px] font-bold text-slate-400 block">
-                    Vista real del espacio reducido en sección:
-                  </span>
-                  <div className="bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div
-                        className="w-6 h-6 rounded-lg flex items-center justify-center text-white text-[10px] font-extrabold shrink-0"
-                        style={{ backgroundColor: sp.marcaColor }}
-                      >
-                        {sp.marcaIniciales}
-                      </div>
-                      <span className="text-[11px] text-slate-600 truncate">
-                        <strong className="text-[#273758]">Patrocinador oficial</strong> ·{' '}
-                        <strong className="text-[#1E2B45]">{sp.anunciante}</strong> · {sp.titulo}
-                      </span>
-                    </div>
-                    <span className="text-[11px] font-bold text-[#273758] shrink-0">
-                      {sp.ctaTexto}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
-                  <span className="text-[11px] text-slate-500 tabular-nums">
-                    {sp.stats.impresiones.toLocaleString('en-US')} impresiones · {sp.stats.clics} clics ·{' '}
-                    {computeCtrPct(sp.stats.impresiones, sp.stats.clics).toFixed(1)}% CTR
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingCampaign(JSON.parse(JSON.stringify(sp)));
-                      setEditingRulePlan('gratuito');
-                    }}
-                    className="text-xs font-bold text-[#273758] hover:underline cursor-pointer"
-                  >
-                    Editar patrocinador
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* ==================== MODAL EDITOR DE CAMPAÑA Y FRECUENCIA ==================== */}
-      {editingCampaign && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 animate-in fade-in">
-          <div className="bg-white rounded-3xl p-6 max-w-3xl w-full shadow-2xl border border-slate-200 space-y-5 max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div>
-                <h3 className="text-base font-extrabold text-[#1E2B45]">
-                  Configurar Campaña y Reglas de Frecuencia
-                </h3>
-                <p className="text-xs text-slate-500">
-                  {editingCampaign.tipo === 'patrocinador_permanente'
-                    ? 'Patrocinador permanente de sección (sin botón de cierre)'
-                    : 'Banner comercial cerrable con límites diferenciados Gratuito / Premium'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditingCampaign(null)}
-                className="p-2 rounded-xl text-slate-400 hover:bg-slate-100 cursor-pointer"
-                aria-label="Cerrar editor"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveEditor} className="space-y-5 text-xs">
-              {/* General Info */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Nombre interno de campaña</label>
-                  <input
-                    type="text"
-                    required
-                    value={editingCampaign.nombre}
-                    onChange={(e) =>
-                      setEditingCampaign({ ...editingCampaign, nombre: e.target.value })
-                    }
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-semibold text-[#1E2B45]"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Anunciante / Marca</label>
-                  <input
-                    type="text"
-                    required
-                    value={editingCampaign.anunciante}
-                    onChange={(e) =>
-                      setEditingCampaign({ ...editingCampaign, anunciante: e.target.value })
-                    }
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-semibold text-[#1E2B45]"
-                  />
-                </div>
-
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Formato</label>
-                  <select
-                    value={editingCampaign.tipo}
-                    onChange={(e) => {
-                      const nextTipo = e.target.value as AdCampaignType;
-                      setEditingCampaign({
-                        ...editingCampaign,
-                        tipo: nextTipo,
-                        permitirCerrar: nextTipo === 'banner_comercial',
-                        reglas:
-                          nextTipo === 'patrocinador_permanente'
-                            ? createDefaultSponsorRules()
-                            : editingCampaign.reglas,
-                      });
-                    }}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-[#1E2B45]"
-                  >
-                    <option value="banner_comercial">Banner comercial (cerrable por defecto)</option>
-                    <option value="patrocinador_permanente">
-                      Patrocinador oficial permanente (sin cierre)
-                    </option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Estado</label>
-                  <select
-                    value={editingCampaign.estado}
-                    onChange={(e) =>
-                      setEditingCampaign({
-                        ...editingCampaign,
-                        estado: e.target.value as AdCampaignStatus,
-                      })
-                    }
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold text-[#1E2B45]"
-                  >
-                    <option value="Activa">Activa</option>
-                    <option value="Pausada">Pausada</option>
-                    <option value="Borrador">Borrador</option>
-                  </select>
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="font-bold text-slate-700 block mb-1">Título visible</label>
-                  <input
-                    type="text"
-                    required
-                    value={editingCampaign.titulo}
-                    onChange={(e) =>
-                      setEditingCampaign({ ...editingCampaign, titulo: e.target.value })
-                    }
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-semibold text-[#1E2B45]"
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="font-bold text-slate-700 block mb-1">Descripción breve</label>
-                  <input
-                    type="text"
-                    value={editingCampaign.descripcion}
-                    onChange={(e) =>
-                      setEditingCampaign({ ...editingCampaign, descripcion: e.target.value })
-                    }
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-medium text-[#1E2B45]"
-                  />
-                </div>
-
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">Texto del botón / enlace</label>
-                  <input
-                    type="text"
-                    value={editingCampaign.ctaTexto}
-                    onChange={(e) =>
-                      setEditingCampaign({ ...editingCampaign, ctaTexto: e.target.value })
-                    }
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-semibold text-[#1E2B45]"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold text-slate-700 block mb-1">URL del anunciante</label>
-                  <input
-                    type="text"
-                    value={editingCampaign.enlaceUrl}
-                    onChange={(e) =>
-                      setEditingCampaign({ ...editingCampaign, enlaceUrl: e.target.value })
-                    }
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-medium text-[#1E2B45]"
-                  />
-                </div>
-              </div>
-
-              {/* Locations */}
-              <div className="space-y-2 pt-3 border-t border-slate-100">
-                <label className="font-extrabold text-[#1E2B45] block">
-                  Ubicaciones en App Full y Manager
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {AD_PLACEMENTS.map((pl) => {
-                    const checked = editingCampaign.ubicaciones.includes(pl.id);
-                    return (
-                      <label
-                        key={pl.id}
-                        className={`flex items-center gap-2 p-2.5 rounded-xl border cursor-pointer transition ${
-                          checked
-                            ? 'bg-[#ACD638]/15 border-[#ACD638] text-[#1E2B45]'
-                            : 'bg-slate-50 border-slate-200 text-slate-600'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => {
-                            const nextLocs = checked
-                              ? editingCampaign.ubicaciones.filter((u) => u !== pl.id)
-                              : [...editingCampaign.ubicaciones, pl.id];
-                            setEditingCampaign({ ...editingCampaign, ubicaciones: nextLocs });
-                          }}
-                          className="accent-[#273758]"
-                        />
-                        <span className="font-bold">{pl.label}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Frequency & Dismissal Rules per Tier */}
-              <div className="space-y-4 pt-3 border-t border-slate-100">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <h4 className="font-extrabold text-[#1E2B45]">
-                      Reglas de Cierre y Frecuencia por Tipo de Usuario
-                    </h4>
-                    <p className="text-[11px] text-slate-500">
-                      Los límites de intervalo mínimo e impresiones máximas se aplican siempre, incluso tras recargar o cambiar de sección.
-                    </p>
-                  </div>
-
-                  {/* Plan Selector */}
-                  <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl self-start">
-                    {(['gratuito', 'premium'] as AdUserPlan[]).map((plan) => (
-                      <button
-                        key={plan}
-                        type="button"
-                        onClick={() => setEditingRulePlan(plan)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
-                          editingRulePlan === plan
-                            ? 'bg-[#273758] text-white shadow-xs'
-                            : 'text-slate-600'
-                        }`}
-                      >
-                        {plan === 'gratuito' ? 'Usuarios Gratuitos' : 'Usuarios Premium'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {editingCampaign.tipo === 'patrocinador_permanente' ? (
-                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex items-center gap-3 text-slate-700">
-                    <Lock className="w-4 h-4 text-[#273758] shrink-0" />
-                    <div className="space-y-1">
-                      <p className="font-bold text-[#1E2B45]">
-                        Patrocinador permanente oficial en secciones asignadas
-                      </p>
-                      <p className="text-[11px] text-slate-500">
-                        Este formato permanece visible en un espacio reducido sin botón de cierre X. Puedes activar o desactivar su visibilidad para el plan seleccionado.
-                      </p>
-                      <label className="inline-flex items-center gap-2 pt-1 cursor-pointer font-bold text-[#1E2B45]">
-                        <input
-                          type="checkbox"
-                          checked={editingCampaign.reglas[editingRulePlan].habilitadoParaPlan}
-                          onChange={(e) =>
-                            updateEditingRule(editingRulePlan, {
-                              habilitadoParaPlan: e.target.checked,
-                            })
-                          }
-                          className="accent-[#273758]"
-                        />
-                        <span>
-                          Mostrar patrocinador en plan{' '}
-                          {editingRulePlan === 'gratuito' ? 'Gratuito' : 'Premium'}
-                        </span>
-                      </label>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200/80">
-                      <label className="flex items-center gap-2 font-extrabold text-[#1E2B45] cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={editingCampaign.reglas[editingRulePlan].habilitadoParaPlan}
-                          onChange={(e) =>
-                            updateEditingRule(editingRulePlan, {
-                              habilitadoParaPlan: e.target.checked,
-                            })
-                          }
-                          className="accent-[#273758]"
-                        />
-                        <span>
-                          Mostrar banner a usuarios{' '}
-                          {editingRulePlan === 'gratuito' ? 'Gratuitos' : 'Premium'}
-                        </span>
-                      </label>
-
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <button
-                          type="button"
-                          onClick={() => applyRulePreset('balanced')}
-                          className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
-                        >
-                          Balanceado
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => applyRulePreset('low_friction')}
-                          className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
-                        >
-                          Baja fricción
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => applyRulePreset('once_per_session')}
-                          className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
-                        >
-                          1 vez/sesión
-                        </button>
-                      </div>
-                    </div>
-
-                    {editingCampaign.reglas[editingRulePlan].habilitadoParaPlan && (
-                      <div className="space-y-4">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <label className="flex items-center gap-2 p-2.5 rounded-xl bg-white border border-slate-200 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={
-                                editingCampaign.permitirCerrar &&
-                                editingCampaign.reglas[editingRulePlan].permitirCerrar
-                              }
-                              onChange={(e) => {
-                                setEditingCampaign({
-                                  ...editingCampaign,
-                                  permitirCerrar: e.target.checked || editingCampaign.permitirCerrar,
-                                  reglas: {
-                                    ...editingCampaign.reglas,
-                                    [editingRulePlan]: {
-                                      ...editingCampaign.reglas[editingRulePlan],
-                                      permitirCerrar: e.target.checked,
-                                    },
-                                  },
-                                });
-                              }}
-                              className="accent-[#273758]"
-                            />
-                            <span className="font-bold text-[#1E2B45]">
-                              Permitir cerrar el banner (X 44×44px)
-                            </span>
-                          </label>
-
-                          <label className="flex items-center gap-2 p-2.5 rounded-xl bg-white border border-slate-200 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={editingCampaign.reglas[editingRulePlan].permanecerOcultoSesion}
-                              onChange={(e) =>
-                                updateEditingRule(editingRulePlan, {
-                                  permanecerOcultoSesion: e.target.checked,
-                                })
-                              }
-                              className="accent-[#273758]"
-                            />
-                            <span className="font-bold text-[#1E2B45]">
-                              Permanecer oculto durante la sesión
-                            </span>
-                          </label>
-
-                          <label
-                            className={`flex items-center gap-2 p-2.5 rounded-xl bg-white border border-slate-200 cursor-pointer ${
-                              editingCampaign.reglas[editingRulePlan].permanecerOcultoSesion
-                                ? 'opacity-55'
-                                : ''
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={editingCampaign.reglas[editingRulePlan].reaparecerAlRecargar}
-                              onChange={(e) =>
-                                updateEditingRule(editingRulePlan, {
-                                  reaparecerAlRecargar: e.target.checked,
-                                })
-                              }
-                              className="accent-[#273758]"
-                            />
-                            <span className="font-semibold text-slate-700">
-                              Reaparecer al recargar la aplicación
-                            </span>
-                          </label>
-
-                          <label
-                            className={`flex items-center gap-2 p-2.5 rounded-xl bg-white border border-slate-200 cursor-pointer ${
-                              editingCampaign.reglas[editingRulePlan].permanecerOcultoSesion
-                                ? 'opacity-55'
-                                : ''
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={
-                                editingCampaign.reglas[editingRulePlan].reaparecerAlCambiarSeccion
-                              }
-                              onChange={(e) =>
-                                updateEditingRule(editingRulePlan, {
-                                  reaparecerAlCambiarSeccion: e.target.checked,
-                                })
-                              }
-                              className="accent-[#273758]"
-                            />
-                            <span className="font-semibold text-slate-700">
-                              Reaparecer al cambiar de sección
-                            </span>
-                          </label>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                          <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-1.5">
-                            <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={
-                                  editingCampaign.reglas[editingRulePlan].reaparecerDespuesTiempo
-                                }
-                                onChange={(e) =>
-                                  updateEditingRule(editingRulePlan, {
-                                    reaparecerDespuesTiempo: e.target.checked,
-                                  })
-                                }
-                                className="accent-[#273758]"
-                              />
-                              <span>Reaparecer tras tiempo (seg)</span>
-                            </label>
-                            <input
-                              type="number"
-                              min={5}
-                              max={86400}
-                              disabled={
-                                !editingCampaign.reglas[editingRulePlan].reaparecerDespuesTiempo
-                              }
-                              value={editingCampaign.reglas[editingRulePlan].tiempoReaparicionSeg}
-                              onChange={(e) =>
-                                updateEditingRule(editingRulePlan, {
-                                  tiempoReaparicionSeg: Math.max(5, Number(e.target.value) || 30),
-                                })
-                              }
-                              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 font-bold tabular-nums text-[#1E2B45] disabled:opacity-50"
-                            />
-                          </div>
-
-                          <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-1.5">
-                            <label className="font-semibold text-slate-700 block">
-                              Intervalo mínimo entre exposiciones (seg)
-                            </label>
-                            <input
-                              type="number"
-                              min={0}
-                              max={86400}
-                              value={editingCampaign.reglas[editingRulePlan].intervaloMinimoSeg}
-                              onChange={(e) =>
-                                updateEditingRule(editingRulePlan, {
-                                  intervaloMinimoSeg: Math.max(0, Number(e.target.value) || 0),
-                                })
-                              }
-                              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 font-bold tabular-nums text-[#1E2B45]"
-                            />
-                          </div>
-
-                          <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-1.5">
-                            <label className="font-semibold text-slate-700 block">
-                              Máx. impresiones por sesión (0 = sin tope)
-                            </label>
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              value={editingCampaign.reglas[editingRulePlan].maxImpresionesSesion}
-                              onChange={(e) =>
-                                updateEditingRule(editingRulePlan, {
-                                  maxImpresionesSesion: Math.max(0, Number(e.target.value) || 0),
-                                })
-                              }
-                              className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 font-bold tabular-nums text-[#1E2B45]"
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setEditingCampaign(null)}
-                  className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#ACD638] hover:bg-[#9ec82f] text-[#16223B] font-extrabold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Guardar configuración</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {activeTab === 'informes' && (
+        <AdminInformesPublicitariosView
+          campaigns={campaigns}
+          onToast={(msg, tone) => showToast(msg, tone || 'success')}
+        />
       )}
     </div>
   );
