@@ -34,9 +34,11 @@ import {
   Award,
   Sparkles,
   TrendingUp,
+  Presentation,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { AdminModule } from '../types/tennis';
+import type { AdPlacementId } from '../services/publicidadState';
 import { HeaderBar } from './HeaderBar';
 import { BrandLogo } from './VisualAssets';
 import { AdminLoginView } from './views/AdminLoginView';
@@ -59,7 +61,9 @@ import { AdminPlansSubscriptionsView } from './views/admin/AdminPlansSubscriptio
 import { AdminSubscribersView } from './views/admin/AdminSubscribersView';
 import { AdminWooCommerceEmulationView } from './views/admin/AdminWooCommerceEmulationView';
 import { AdminComunicacionesView } from './views/admin/AdminComunicacionesView';
+import { AdminPublicidadView } from './views/admin/AdminPublicidadView';
 import { InstructorDashboardView } from './views/admin/InstructorDashboardView';
+import { AdBannerSlot } from './ads/AdBannerSlot';
 import { NewBookingModal } from './modals/NewBookingModal';
 
 interface NavItemDef {
@@ -71,7 +75,7 @@ interface NavItemDef {
 }
 
 export const AppShell: React.FC = () => {
-  const { state, currentUser, activeSede, toast, switchRole } = useApp();
+  const { state, currentUser, activeSede, toast, showToast, switchRole } = useApp();
 
   const [activeModule, setActiveModule] = useState<AdminModule>(
     currentUser.rol === 'instructor' ? 'inst_dashboard' : 'dashboard'
@@ -89,11 +93,34 @@ export const AppShell: React.FC = () => {
     } else {
       if (activeModule.startsWith('inst_')) {
         setActiveModule('dashboard');
-      } else if (activeModule === 'comunicaciones' && currentUser.rol !== 'superadmin') {
+      } else if (
+        (activeModule === 'comunicaciones' || activeModule === 'publicidad') &&
+        currentUser.rol !== 'superadmin'
+      ) {
         setActiveModule('dashboard');
       }
     }
   }, [currentUser.rol, activeModule]);
+
+  const managerAdPlacement = useMemo<AdPlacementId | null>(() => {
+    if (activeModule === 'publicidad' || activeModule === 'comunicaciones') return null;
+    if (currentUser.rol === 'instructor') return 'manager_instructor';
+    if (activeModule === 'calendario') return 'manager_calendario';
+    if (
+      activeModule === 'miclub_deportivo' ||
+      activeModule === 'comunidad' ||
+      activeModule === 'partidos' ||
+      activeModule === 'planificacion' ||
+      activeModule === 'resultados' ||
+      activeModule === 'rankings'
+    ) {
+      return 'manager_comunidad';
+    }
+    if (activeModule === 'dashboard' && currentUser.rol === 'admin') {
+      return 'manager_dashboard';
+    }
+    return null;
+  }, [activeModule, currentUser.rol]);
 
   // Filter navigation items dynamically based on role permissions
   const navItems = useMemo<NavItemDef[]>(() => {
@@ -107,6 +134,7 @@ export const AppShell: React.FC = () => {
         { id: 'reportes_financieros' as AdminModule, label: 'Reportes Globales', icon: BarChart3, isActive: activeModule === 'reportes_financieros' },
         { id: 'suscripciones_planes' as AdminModule, label: 'Planes y Suscripciones', icon: Layers, isActive: activeModule === 'suscripciones_planes' || activeModule === 'suscripciones_usuarios' },
         { id: 'woocommerce_pedidos' as AdminModule, label: 'Pedidos WooCommerce', icon: Wallet, isActive: activeModule === 'woocommerce_pedidos' },
+        { id: 'publicidad' as AdminModule, label: 'Publicidad', icon: Presentation, isActive: activeModule === 'publicidad' },
         { id: 'comunicaciones' as AdminModule, label: 'Comunicaciones', icon: Megaphone, isActive: activeModule === 'comunicaciones' },
         { id: 'config_general' as AdminModule, label: 'Configuración Global', icon: Settings, isActive: activeModule === 'config_general' },
       ];
@@ -402,6 +430,17 @@ export const AppShell: React.FC = () => {
 
         {/* Content Body Viewport (Smooth vertical mouse wheel scrolling) */}
         <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto focus:outline-none">
+          {managerAdPlacement && (
+            <AdBannerSlot
+              placementId={managerAdPlacement}
+              userPlan={currentUser.rol === 'superadmin' || currentUser.verificadoPro ? 'premium' : 'gratuito'}
+              scopeKey={`manager_live_${currentUser.id}`}
+              currentSection={activeModule}
+              onActionToast={(msg) => showToast(msg, 'info')}
+              className="mb-4"
+            />
+          )}
+
           {currentUser.rol === 'instructor' ? (
             <InstructorDashboardView activeModule={activeModule} onNavigate={(mod) => setActiveModule(mod)} />
           ) : (
@@ -475,6 +514,8 @@ export const AppShell: React.FC = () => {
           {activeModule === 'suscripciones_usuarios' && <AdminSubscribersView />}
 
           {activeModule === 'woocommerce_pedidos' && <AdminWooCommerceEmulationView />}
+
+          {activeModule === 'publicidad' && <AdminPublicidadView />}
 
           {activeModule === 'comunicaciones' && <AdminComunicacionesView />}
 
