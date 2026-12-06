@@ -35,6 +35,7 @@ import {
   Sparkles,
   TrendingUp,
   Presentation,
+  Video,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { AdminModule } from '../types/tennis';
@@ -63,6 +64,7 @@ import { AdminWooCommerceEmulationView } from './views/admin/AdminWooCommerceEmu
 import { AdminComunicacionesView } from './views/admin/AdminComunicacionesView';
 import { AdminPublicidadView } from './views/admin/AdminPublicidadView';
 import { AdminFuncionalidadesAccesosView } from './views/admin/AdminFuncionalidadesAccesosView';
+import { AdminVideosTutorialesView } from './views/admin/AdminVideosTutorialesView';
 import { InstructorDashboardView } from './views/admin/InstructorDashboardView';
 import { AdBannerSlot } from './ads/AdBannerSlot';
 import { NewBookingModal } from './modals/NewBookingModal';
@@ -135,6 +137,7 @@ export const AppShell: React.FC = () => {
         { id: 'reportes_financieros' as AdminModule, label: 'Reportes Globales', icon: BarChart3, isActive: activeModule === 'reportes_financieros' },
         { id: 'suscripciones_planes' as AdminModule, label: 'Planes y Suscripciones', icon: Layers, isActive: activeModule === 'suscripciones_planes' || activeModule === 'suscripciones_usuarios' },
         { id: 'funcionalidades_accesos' as AdminModule, label: 'Funcionalidades y accesos', icon: Sliders, isActive: activeModule === 'funcionalidades_accesos' },
+        { id: 'videos_tutoriales' as AdminModule, label: 'Videos y tutoriales', icon: Video, isActive: activeModule === 'videos_tutoriales' },
         { id: 'woocommerce_pedidos' as AdminModule, label: 'Pedidos WooCommerce', icon: Wallet, isActive: activeModule === 'woocommerce_pedidos' },
         { id: 'publicidad' as AdminModule, label: 'Publicidad', icon: Presentation, isActive: activeModule === 'publicidad' },
         { id: 'comunicaciones' as AdminModule, label: 'Comunicaciones', icon: Megaphone, isActive: activeModule === 'comunicaciones' },
@@ -525,6 +528,8 @@ export const AppShell: React.FC = () => {
           {activeModule === 'publicidad' && <AdminPublicidadView />}
 
           {activeModule === 'funcionalidades_accesos' && <AdminFuncionalidadesAccesosView />}
+
+          {activeModule === 'videos_tutoriales' && <AdminVideosTutorialesView />}
 
           {activeModule === 'comunicaciones' && <AdminComunicacionesView />}
 

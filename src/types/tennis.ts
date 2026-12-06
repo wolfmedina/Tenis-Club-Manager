@@ -368,6 +368,7 @@ export type AdminModule =
   | 'comunicaciones'
   | 'publicidad'
   | 'funcionalidades_accesos'
+  | 'videos_tutoriales'
   // Módulos exclusivos del portal del Instructor
   | 'inst_dashboard'
   | 'inst_agenda'
