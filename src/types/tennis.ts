@@ -360,7 +360,66 @@ export type AdminModule =
   | 'academia'
   | 'tennis_coach'
   | 'fidelizacion'
-  | 'tienda_marketplace';
+  | 'tienda_marketplace'
+  // Nueva estructura de administración y suscripciones
+  | 'suscripciones_planes'
+  | 'suscripciones_usuarios'
+  | 'woocommerce_pedidos';
+
+export type SuscripcionEstado =
+  | 'Gratuito'
+  | 'Pendiente de pago'
+  | 'Activo'
+  | 'Renovación pendiente'
+  | 'Pago rechazado'
+  | 'Cancelación programada'
+  | 'Vencido'
+  | 'Suspendido';
+
+export interface PlanSuscripcion {
+  id: string;
+  nombre: string;
+  descripcion: string;
+  precio: number;
+  periodicidad: 'Mensual' | 'Anual';
+  beneficios: string[];
+  estado: 'Activo' | 'Inactivo';
+  wooProductId: string;
+  checkoutUrl: string;
+  vigenciaDesde: string;
+}
+
+export interface SuscriptorItem {
+  id: string;
+  usuarioId: string;
+  nombre: string;
+  email: string;
+  planId: string;
+  planNombre: string;
+  fechaContratacion: string;
+  importe: number;
+  ultimoPago: string;
+  proximaRenovacion: string;
+  fechaVencimiento: string;
+  estado: SuscripcionEstado;
+  referenciaPedido: string;
+  historialPagos: { fecha: string; importe: number; referencia: string; estado: 'Aprobado' | 'Rechazado' }[];
+}
+
+export interface WooPedidoItem {
+  id: string;
+  numeroPedido: string;
+  usuarioId: string;
+  usuarioNombre: string;
+  planId: string;
+  planNombre: string;
+  importe: number;
+  fecha: string;
+  estadoPago: 'Aprobado' | 'Pendiente' | 'Rechazado' | 'Reembolsado';
+  transaccionRef: string;
+  tipoOperacion: 'Contratación' | 'Renovación';
+  proximaRenovacion: string;
+}
 
 export interface SedeInput {
   nombre: string;

@@ -26,6 +26,7 @@ import {
   Wallet,
   Wrench,
   X,
+  Layers,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type { AdminModule } from '../types/tennis';
@@ -46,6 +47,10 @@ import { AdminFinanceView } from './views/admin/AdminFinanceView';
 import { AdminReportsView } from './views/admin/AdminReportsView';
 import { AdminSettingsView } from './views/admin/AdminSettingsView';
 import { AdminMiClubDeportivoView } from './views/admin/AdminMiClubDeportivoView';
+import { AdminSuperManagerDashboardView } from './views/admin/AdminSuperManagerDashboardView';
+import { AdminPlansSubscriptionsView } from './views/admin/AdminPlansSubscriptionsView';
+import { AdminSubscribersView } from './views/admin/AdminSubscribersView';
+import { AdminWooCommerceEmulationView } from './views/admin/AdminWooCommerceEmulationView';
 import { NewBookingModal } from './modals/NewBookingModal';
 
 export const AppShell: React.FC = () => {
@@ -56,84 +61,43 @@ export const AppShell: React.FC = () => {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [showNewBookingModal, setShowNewBookingModal] = useState(false);
 
-  // Primary Navigation Structure matching 10_Administracion_Web.png exactly
-  const navItems = [
-    {
-      id: 'dashboard' as AdminModule,
-      label: 'Dashboard',
-      icon: LayoutDashboard,
-      isActive: activeModule === 'dashboard',
-    },
-    {
-      id: 'calendario' as AdminModule,
-      label: 'Reservas',
-      icon: Calendar,
-      isActive: activeModule === 'calendario',
-    },
-    {
-      id: 'miclub_deportivo' as AdminModule,
-      label: 'Mi Club (Deportivo)',
-      icon: Trophy,
-      isActive: activeModule === 'miclub_deportivo',
-    },
-    {
-      id: 'canchas' as AdminModule,
-      label: 'Canchas',
-      icon: Building2,
-      isActive:
-        activeModule === 'canchas' ||
-        activeModule === 'instalaciones' ||
-        activeModule === 'mantenimiento' ||
-        activeModule === 'checkin',
-    },
-    {
-      id: 'clases' as AdminModule,
-      label: 'Clases y Entrenadores',
-      icon: GraduationCap,
-      isActive: activeModule === 'clases' || activeModule === 'instructores',
-    },
-    {
-      id: 'jugadores' as AdminModule,
-      label: 'Miembros y Usuarios',
-      icon: Users,
-      isActive:
-        activeModule === 'jugadores' ||
-        activeModule === 'comunidad' ||
-        activeModule === 'partidos' ||
-        activeModule === 'planificacion' ||
-        activeModule === 'resultados' ||
-        activeModule === 'rankings',
-    },
-    {
-      id: 'transacciones' as AdminModule,
-      label: 'Pagos y Facturación',
-      icon: CreditCard,
-      isActive:
-        activeModule === 'transacciones' ||
-        activeModule === 'ingresos_instalaciones' ||
-        activeModule === 'tarifas' ||
-        activeModule === 'comisiones' ||
-        activeModule === 'devoluciones' ||
-        activeModule === 'conciliacion',
-    },
-    {
-      id: 'reportes_financieros' as AdminModule,
-      label: 'Reportes',
-      icon: BarChart3,
-      isActive: activeModule === 'reportes_financieros',
-    },
-    {
-      id: 'config_general' as AdminModule,
-      label: 'Configuración',
-      icon: Settings,
-      isActive:
-        activeModule === 'config_general' ||
-        activeModule === 'usuarios_admin' ||
-        activeModule === 'roles_permisos' ||
-        activeModule === 'provincias' ||
-        activeModule === 'notificaciones_admin',
-    },
-  ];
+  // Filter navigation items dynamically based on role permissions
+  const navItems = React.useMemo(() => {
+    if (currentUser.rol === 'superadmin') {
+      return [
+        { id: 'dashboard' as AdminModule, label: 'Dashboard Comercial', icon: LayoutDashboard, isActive: activeModule === 'dashboard' },
+        { id: 'miclub_deportivo' as AdminModule, label: 'Mi Club (Deportivo)', icon: Trophy, isActive: activeModule === 'miclub_deportivo' },
+        { id: 'canchas' as AdminModule, label: 'Instalaciones & Canchas', icon: Building2, isActive: activeModule === 'canchas' || activeModule === 'instalaciones' },
+        { id: 'jugadores' as AdminModule, label: 'Jugadores & Miembros', icon: Users, isActive: activeModule === 'jugadores' || activeModule === 'comunidad' },
+        { id: 'transacciones' as AdminModule, label: 'Pagos y Facturación', icon: CreditCard, isActive: activeModule === 'transacciones' },
+        { id: 'reportes_financieros' as AdminModule, label: 'Reportes Globales', icon: BarChart3, isActive: activeModule === 'reportes_financieros' },
+        { id: 'suscripciones_planes' as AdminModule, label: 'Planes y Suscripciones', icon: Layers, isActive: activeModule === 'suscripciones_planes' || activeModule === 'suscripciones_usuarios' },
+        { id: 'woocommerce_pedidos' as AdminModule, label: 'Pedidos WooCommerce', icon: Wallet, isActive: activeModule === 'woocommerce_pedidos' },
+        { id: 'config_general' as AdminModule, label: 'Configuración Global', icon: Settings, isActive: activeModule === 'config_general' },
+      ];
+    } else if (currentUser.rol === 'admin') {
+      return [
+        { id: 'dashboard' as AdminModule, label: 'Dashboard Sede', icon: LayoutDashboard, isActive: activeModule === 'dashboard' },
+        { id: 'calendario' as AdminModule, label: 'Calendario Reservas', icon: Calendar, isActive: activeModule === 'calendario' },
+        { id: 'canchas' as AdminModule, label: 'Mis Canchas & Tarifas', icon: Building2, isActive: activeModule === 'canchas' },
+        { id: 'mantenimiento' as AdminModule, label: 'Mantenimiento & Lluvia', icon: Wrench, isActive: activeModule === 'mantenimiento' },
+        { id: 'checkin' as AdminModule, label: 'Check-in y Asistencia', icon: UserCheck, isActive: activeModule === 'checkin' },
+        { id: 'clases' as AdminModule, label: 'Clases e Instructores', icon: GraduationCap, isActive: activeModule === 'clases' || activeModule === 'instructores' },
+        { id: 'jugadores' as AdminModule, label: 'Clientes de Sede', icon: Users, isActive: activeModule === 'jugadores' },
+        { id: 'transacciones' as AdminModule, label: 'Comprobantes & Ingresos', icon: CreditCard, isActive: activeModule === 'transacciones' },
+        { id: 'config_general' as AdminModule, label: 'Configuración de Sede', icon: Settings, isActive: activeModule === 'config_general' },
+      ];
+    } else {
+      // Instructor role
+      return [
+        { id: 'dashboard' as AdminModule, label: 'Mi Dashboard', icon: LayoutDashboard, isActive: activeModule === 'dashboard' },
+        { id: 'calendario' as AdminModule, label: 'Mi Agenda', icon: Calendar, isActive: activeModule === 'calendario' },
+        { id: 'clases' as AdminModule, label: 'Mis Clases & Alumnos', icon: GraduationCap, isActive: activeModule === 'clases' },
+        { id: 'transacciones' as AdminModule, label: 'Mis Ingresos & Cobros', icon: DollarSign, isActive: activeModule === 'transacciones' },
+        { id: 'config_general' as AdminModule, label: 'Disponibilidad y Perfil', icon: Settings, isActive: activeModule === 'config_general' },
+      ];
+    }
+  }, [currentUser.rol, activeModule]);
 
   if (!state.isAuthenticated) {
     return <AdminLoginView />;
@@ -317,10 +281,14 @@ export const AppShell: React.FC = () => {
         {/* Content Body Viewport (Smooth vertical mouse wheel scrolling) */}
         <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:p-8 max-w-[1600px] w-full mx-auto focus:outline-none">
           {activeModule === 'dashboard' && (
-            <AdminDashboardView
-              onNavigate={(mod) => setActiveModule(mod)}
-              onOpenNewBookingModal={() => setShowNewBookingModal(true)}
-            />
+            currentUser.rol === 'superadmin' ? (
+              <AdminSuperManagerDashboardView />
+            ) : (
+              <AdminDashboardView
+                onNavigate={(mod) => setActiveModule(mod)}
+                onOpenNewBookingModal={() => setShowNewBookingModal(true)}
+              />
+            )
           )}
 
           {activeModule === 'calendario' && (
@@ -375,6 +343,12 @@ export const AppShell: React.FC = () => {
           )}
 
           {activeModule === 'reportes_financieros' && <AdminReportsView />}
+
+          {activeModule === 'suscripciones_planes' && <AdminPlansSubscriptionsView />}
+
+          {activeModule === 'suscripciones_usuarios' && <AdminSubscribersView />}
+
+          {activeModule === 'woocommerce_pedidos' && <AdminWooCommerceEmulationView />}
 
           {(activeModule === 'config_general' ||
             activeModule === 'usuarios_admin' ||
